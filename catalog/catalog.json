@@ -1,122 +1,82 @@
 [
     {
-        "id": "sku_001",
-        "name": "Artisan Ceramic Mug",
-        "price_inr": 450,
-        "category": "home",
-        "stock": 50,
-        "description": "Handcrafted ceramic mug with a smooth matte finish."
+        "id": "rzp_pos_smart",
+        "name": "Razorpay Smart POS Device",
+        "price_inr": 12500,
+        "category": "hardware",
+        "stock": 500,
+        "description": "Android-based smart POS terminal for accepting cards, UPI, and wallets in-store."
     },
     {
-        "id": "sku_002",
-        "name": "Luxury Soy Candle - Lavender",
-        "price_inr": 850,
-        "category": "home",
-        "stock": 30,
-        "description": "Premium soy wax candle with essential oils. 40 hours burn time."
+        "id": "rzp_pos_mini",
+        "name": "Razorpay Mini POS",
+        "price_inr": 2999,
+        "category": "hardware",
+        "stock": 1000,
+        "description": "Compact, portable card reader that connects via Bluetooth to your smartphone."
     },
     {
-        "id": "sku_003",
-        "name": "Leather Bound Journal",
-        "price_inr": 600,
-        "category": "stationery",
+        "id": "rzp_magic_checkout_annual",
+        "name": "Magic Checkout - Annual Plan",
+        "price_inr": 24000,
+        "category": "software_subscription",
+        "stock": 9999,
+        "description": "1-Click checkout experience for D2C brands. Boosts conversion rates and reduces RTO."
+    },
+    {
+        "id": "rzpx_payroll_pro",
+        "name": "RazorpayX Payroll Pro (Annual)",
+        "price_inr": 18000,
+        "category": "software_subscription",
+        "stock": 9999,
+        "description": "Automated payroll processing, compliance (TDS, PF, PT, ESIC), and direct salary disbursals."
+    },
+    {
+        "id": "rzp_payment_gateway_setup",
+        "name": "Payment Gateway Premium Setup & Integration",
+        "price_inr": 5000,
+        "category": "service",
         "stock": 100,
-        "description": "Vintage style leather bound journal with unlined pages."
+        "description": "Dedicated technical support for custom integration of Razorpay Payment Gateway."
     },
     {
-        "id": "sku_004",
-        "name": "Minimalist Desk Clock",
-        "price_inr": 1200,
-        "category": "home",
-        "stock": 15,
-        "description": "Sleek wooden desk clock with silent movement."
-    },
-    {
-        "id": "sku_005",
-        "name": "Wireless Charging Pad",
+        "id": "rzpx_corporate_card_activation",
+        "name": "RazorpayX Corporate Card Activation",
         "price_inr": 1500,
-        "category": "electronics",
-        "stock": 40,
-        "description": "Fast wireless charging pad compatible with all Qi devices."
+        "category": "banking",
+        "stock": 500,
+        "description": "Activation fee for RazorpayX Corporate Credit Card with dynamic limits."
     },
     {
-        "id": "sku_006",
-        "name": "Noise Cancelling Earbuds",
-        "price_inr": 3500,
-        "category": "electronics",
-        "stock": 25,
-        "description": "True wireless earbuds with active noise cancellation."
+        "id": "rzp_subscription_engine",
+        "name": "Razorpay Subscriptions Engine (Enterprise)",
+        "price_inr": 35000,
+        "category": "software_subscription",
+        "stock": 9999,
+        "description": "Manage recurring billing, automated retries, and invoice generation for SaaS businesses."
     },
     {
-        "id": "sku_007",
-        "name": "Gourmet Coffee Beans",
-        "price_inr": 550,
-        "category": "food",
-        "stock": 60,
-        "description": "Single-origin Arabica coffee beans, medium roast."
+        "id": "rzp_soundbox",
+        "name": "Razorpay Soundbox",
+        "price_inr": 999,
+        "category": "hardware",
+        "stock": 2500,
+        "description": "Instant audio confirmation for UPI payments received in-store."
     },
     {
-        "id": "sku_008",
-        "name": "Assorted Tea Gift Box",
-        "price_inr": 900,
-        "category": "food",
-        "stock": 20,
-        "description": "A curated selection of premium green and black teas."
+        "id": "rzp_api_load_testing",
+        "name": "API Load Testing & Optimization Service",
+        "price_inr": 15000,
+        "category": "service",
+        "stock": 50,
+        "description": "Expert review and optimization of your backend API calls to Razorpay systems."
     },
     {
-        "id": "sku_009",
-        "name": "Handwoven Throw Blanket",
-        "price_inr": 1800,
-        "category": "home",
-        "stock": 10,
-        "description": "Cozy cotton throw blanket with fringe details."
-    },
-    {
-        "id": "sku_010",
-        "name": "Succulent Plant in Concrete Pot",
-        "price_inr": 350,
-        "category": "home",
-        "stock": 45,
-        "description": "Low maintenance live succulent plant."
-    },
-    {
-        "id": "sku_011",
-        "name": "Calligraphy Pen Set",
-        "price_inr": 1100,
-        "category": "stationery",
-        "stock": 12,
-        "description": "Professional calligraphy set with 3 nibs and ink."
-    },
-    {
-        "id": "sku_012",
-        "name": "Smart Water Bottle",
-        "price_inr": 2100,
-        "category": "electronics",
-        "stock": 35,
-        "description": "Tracks your water intake and glows to remind you to drink."
-    },
-    {
-        "id": "sku_013",
-        "name": "Canvas Tote Bag",
-        "price_inr": 300,
-        "category": "accessories",
-        "stock": 80,
-        "description": "Durable cotton canvas tote with minimalist print."
-    },
-    {
-        "id": "sku_014",
-        "name": "Himalayan Bath Salts",
-        "price_inr": 400,
-        "category": "personal_care",
-        "stock": 55,
-        "description": "Relaxing pink Himalayan bath salts with rose petals."
-    },
-    {
-        "id": "sku_015",
-        "name": "Bamboo Desk Organizer",
-        "price_inr": 750,
-        "category": "stationery",
-        "stock": 28,
-        "description": "Eco-friendly bamboo organizer for pens and accessories."
+        "id": "rzpx_vendor_payments",
+        "name": "RazorpayX Vendor Payments Automation",
+        "price_inr": 12000,
+        "category": "software_subscription",
+        "stock": 9999,
+        "description": "Automate invoice processing and bulk vendor payouts via NEFT/RTGS/IMPS."
     }
 ]

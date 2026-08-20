@@ -1,6 +1,7 @@
 import os
 import json
-import google.generativeai as genai
+from google import genai
+from google.genai import types
 from typing import List, Dict, Any
 
 CATALOG_PATH = os.path.join(os.path.dirname(__file__), '..', 'catalog', 'catalog.json')
@@ -9,17 +10,11 @@ def load_catalog() -> List[Dict]:
     with open(CATALOG_PATH, 'r') as f:
         return json.load(f)
 
-def get_gemini_model():
+def get_gemini_client():
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         return None
-    genai.configure(api_key=api_key)
-    # Use gemini-1.5-flash for fast responses, using JSON mode
-    model = genai.GenerativeModel(
-        'gemini-1.5-flash',
-        generation_config={"response_mime_type": "application/json"}
-    )
-    return model
+    return genai.Client(api_key=api_key)
 
 def process_request(user_query: str) -> Dict[str, Any]:
     """
@@ -29,9 +24,9 @@ def process_request(user_query: str) -> Dict[str, Any]:
     - reply_to_user: str
     """
     catalog = load_catalog()
-    model = get_gemini_model()
+    client = get_gemini_client()
     
-    if not model:
+    if not client:
         return {
             "reasoning": "Failed to initialize Gemini API (missing key).",
             "cart_skus": [],
@@ -39,20 +34,26 @@ def process_request(user_query: str) -> Dict[str, Any]:
         }
     
     prompt = f"""
-You are an AI shopping assistant for a bounded checkout system.
-Your job is to recommend items from the catalog based on the user's query, and build a cart.
+You are an AI B2B Sales Assistant for Razorpay's bounded checkout system.
+Your job is to recommend Razorpay products, software, and hardware from the catalog based on the merchant's query, and build a cart.
 You must return your response in strictly valid JSON format with the following keys:
-- "reasoning": A clear, step-by-step human-readable explanation of why you chose these items.
-- "cart_skus": A list of SKU strings representing the items you want to put in the cart.
-- "reply_to_user": A friendly response to the user explaining what you found.
+- "reasoning": A clear, step-by-step human-readable explanation of why you chose these Razorpay products.
+- "cart_skus": A list of SKU strings representing the products you want to put in the cart.
+- "reply_to_user": A professional, helpful response to the merchant explaining what you found.
 
-Here is the catalog:
+Here is the Razorpay B2B product catalog:
 {json.dumps(catalog, indent=2)}
 
-User Query: "{user_query}"
+Merchant Query: "{user_query}"
 """
     try:
-        response = model.generate_content(prompt)
+        response = client.models.generate_content(
+            model='gemini-2.5-flash',
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json"
+            )
+        )
         result = json.loads(response.text)
         return result
     except Exception as e:

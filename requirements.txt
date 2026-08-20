@@ -1,7 +1,7 @@
 fastapi
 uvicorn
 razorpay
-google-generativeai
+google-genai
 streamlit
 python-dotenv
 sqlalchemy

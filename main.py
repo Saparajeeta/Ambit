@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from typing import List, Dict, Any
 import uuid
@@ -27,6 +28,10 @@ class ChatResponse(BaseModel):
     payment_successful: bool
     payment_details: Dict[str, Any]
     payment_error: str
+
+@app.get("/")
+async def root():
+    return RedirectResponse(url="/docs")
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat_endpoint(req: ChatRequest):
