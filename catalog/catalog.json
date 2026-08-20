@@ -1,0 +1,122 @@
+[
+    {
+        "id": "sku_001",
+        "name": "Artisan Ceramic Mug",
+        "price_inr": 450,
+        "category": "home",
+        "stock": 50,
+        "description": "Handcrafted ceramic mug with a smooth matte finish."
+    },
+    {
+        "id": "sku_002",
+        "name": "Luxury Soy Candle - Lavender",
+        "price_inr": 850,
+        "category": "home",
+        "stock": 30,
+        "description": "Premium soy wax candle with essential oils. 40 hours burn time."
+    },
+    {
+        "id": "sku_003",
+        "name": "Leather Bound Journal",
+        "price_inr": 600,
+        "category": "stationery",
+        "stock": 100,
+        "description": "Vintage style leather bound journal with unlined pages."
+    },
+    {
+        "id": "sku_004",
+        "name": "Minimalist Desk Clock",
+        "price_inr": 1200,
+        "category": "home",
+        "stock": 15,
+        "description": "Sleek wooden desk clock with silent movement."
+    },
+    {
+        "id": "sku_005",
+        "name": "Wireless Charging Pad",
+        "price_inr": 1500,
+        "category": "electronics",
+        "stock": 40,
+        "description": "Fast wireless charging pad compatible with all Qi devices."
+    },
+    {
+        "id": "sku_006",
+        "name": "Noise Cancelling Earbuds",
+        "price_inr": 3500,
+        "category": "electronics",
+        "stock": 25,
+        "description": "True wireless earbuds with active noise cancellation."
+    },
+    {
+        "id": "sku_007",
+        "name": "Gourmet Coffee Beans",
+        "price_inr": 550,
+        "category": "food",
+        "stock": 60,
+        "description": "Single-origin Arabica coffee beans, medium roast."
+    },
+    {
+        "id": "sku_008",
+        "name": "Assorted Tea Gift Box",
+        "price_inr": 900,
+        "category": "food",
+        "stock": 20,
+        "description": "A curated selection of premium green and black teas."
+    },
+    {
+        "id": "sku_009",
+        "name": "Handwoven Throw Blanket",
+        "price_inr": 1800,
+        "category": "home",
+        "stock": 10,
+        "description": "Cozy cotton throw blanket with fringe details."
+    },
+    {
+        "id": "sku_010",
+        "name": "Succulent Plant in Concrete Pot",
+        "price_inr": 350,
+        "category": "home",
+        "stock": 45,
+        "description": "Low maintenance live succulent plant."
+    },
+    {
+        "id": "sku_011",
+        "name": "Calligraphy Pen Set",
+        "price_inr": 1100,
+        "category": "stationery",
+        "stock": 12,
+        "description": "Professional calligraphy set with 3 nibs and ink."
+    },
+    {
+        "id": "sku_012",
+        "name": "Smart Water Bottle",
+        "price_inr": 2100,
+        "category": "electronics",
+        "stock": 35,
+        "description": "Tracks your water intake and glows to remind you to drink."
+    },
+    {
+        "id": "sku_013",
+        "name": "Canvas Tote Bag",
+        "price_inr": 300,
+        "category": "accessories",
+        "stock": 80,
+        "description": "Durable cotton canvas tote with minimalist print."
+    },
+    {
+        "id": "sku_014",
+        "name": "Himalayan Bath Salts",
+        "price_inr": 400,
+        "category": "personal_care",
+        "stock": 55,
+        "description": "Relaxing pink Himalayan bath salts with rose petals."
+    },
+    {
+        "id": "sku_015",
+        "name": "Bamboo Desk Organizer",
+        "price_inr": 750,
+        "category": "stationery",
+        "stock": 28,
+        "description": "Eco-friendly bamboo organizer for pens and accessories."
+    }
+]
