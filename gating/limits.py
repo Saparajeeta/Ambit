@@ -1,18 +1,24 @@
 from typing import List, Dict, Tuple
 from audit.logger import get_merchant_config
 
-def check_cart_limits(cart_items: List[Dict]) -> Tuple[bool, str]:
+def check_cart_limits(cart_items: List[Dict], merchant_id: str = "merchant_a") -> Tuple[bool, str]:
     """
-    Checks a cart against dynamic business limits from the database.
+    Checks a cart against dynamic business limits from the database for the given merchant.
     Returns (True, "Approved") if passes, or (False, "Reason...") if blocked.
     The input cart_items should be a list of item dictionaries (matching catalog.json).
     """
+    # [SECURITY BOUNDARY]: The AI agent NEVER writes to merchant_config. 
+    # This gating layer ONLY READS limits from the DB.
+    
     if not cart_items:
         return False, "Cart is empty."
         
-    config = get_merchant_config()
-    spend_cap_inr = config.get("spend_cap_inr", 50000)
-    max_hardware_items = config.get("max_hardware_items", 2)
+    config = get_merchant_config(merchant_id)
+    if not config:
+        return False, f"Configuration not found for merchant {merchant_id}. Failsafe: Blocked."
+        
+    spend_cap_inr = config.get("spend_cap_inr")
+    max_hardware_items = config.get("max_hardware_items")
 
     total_spend = sum(item.get("price_inr", 0) for item in cart_items)
     

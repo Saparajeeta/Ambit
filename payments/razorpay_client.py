@@ -10,10 +10,10 @@ def get_client():
         return None
     return razorpay.Client(auth=(key_id, key_secret))
 
-def create_test_order(amount_inr: int, receipt_id: str) -> Tuple[bool, Dict, str]:
+def create_payment_link(amount_inr: int, receipt_id: str, description: str) -> Tuple[bool, Dict, str]:
     """
-    Creates a test mode order via Razorpay API.
-    Returns (success_boolean, order_dict_or_none, error_message_or_empty)
+    Creates a test mode Payment Link via Razorpay API.
+    Returns (success_boolean, link_dict_or_none, error_message_or_empty)
     amount_inr: the amount in INR (it will be converted to paise internally)
     """
     client = get_client()
@@ -24,13 +24,24 @@ def create_test_order(amount_inr: int, receipt_id: str) -> Tuple[bool, Dict, str
     data = {
         "amount": amount_paise,
         "currency": "INR",
-        "receipt": receipt_id,
-        "payment_capture": 1 # auto capture
+        "accept_partial": False,
+        "description": description,
+        "customer": {
+            "name": "Test Merchant Buyer",
+            "email": "buyer@testmerchant.com",
+            "contact": "+919876543210"
+        },
+        "notify": {
+            "sms": False,
+            "email": False
+        },
+        "reminder_enable": False,
+        "reference_id": receipt_id
     }
 
     try:
-        order = client.order.create(data=data)
-        return True, order, ""
+        payment_link = client.payment_link.create(data)
+        return True, payment_link, ""
     except Exception as e:
         # Graceful failure without crashing
         return False, {}, f"Razorpay API Error: {str(e)}"

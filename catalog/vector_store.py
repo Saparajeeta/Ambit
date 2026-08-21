@@ -36,7 +36,8 @@ def ingest_catalog():
         metadatas.append({
             "name": item["name"],
             "price_inr": item["price_inr"],
-            "category": item["category"]
+            "category": item["category"],
+            "merchant_id": item["merchant_id"]
         })
         
     # Upsert data into ChromaDB
@@ -47,7 +48,7 @@ def ingest_catalog():
     )
     print(f"Successfully ingested {len(catalog)} items into ChromaDB.")
 
-def query_catalog(query_text: str, n_results: int = 3) -> list:
+def query_catalog(query_text: str, merchant_id: str, n_results: int = 3) -> list:
     """
     Searches the vector database for the top `n_results` items matching the query.
     Returns a list of dicts formatted like the original catalog items.
@@ -67,7 +68,8 @@ def query_catalog(query_text: str, n_results: int = 3) -> list:
 
     results = collection.query(
         query_texts=[query_text],
-        n_results=n_results
+        n_results=n_results,
+        where={"merchant_id": merchant_id}
     )
     
     # Format results to match catalog.json structure

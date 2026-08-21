@@ -18,6 +18,8 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             timestamp TEXT NOT NULL,
             session_id TEXT NOT NULL,
+            merchant_id TEXT NOT NULL,
+            actor_type TEXT NOT NULL DEFAULT 'human',
             event_type TEXT NOT NULL,
             details TEXT,
             reason TEXT,
@@ -35,19 +37,20 @@ def init_db():
     ''')
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS merchant_config (
-            key TEXT PRIMARY KEY,
-            value INTEGER NOT NULL
+            merchant_id TEXT PRIMARY KEY,
+            spend_cap_inr INTEGER NOT NULL,
+            max_hardware_items INTEGER NOT NULL
         )
     ''')
     
     # Initialize default values if not present
-    cursor.execute('INSERT OR IGNORE INTO merchant_config (key, value) VALUES (?, ?)', ('spend_cap_inr', 50000))
-    cursor.execute('INSERT OR IGNORE INTO merchant_config (key, value) VALUES (?, ?)', ('max_hardware_items', 2))
+    cursor.execute('INSERT OR IGNORE INTO merchant_config (merchant_id, spend_cap_inr, max_hardware_items) VALUES (?, ?, ?)', ('merchant_a', 50000, 2))
+    cursor.execute('INSERT OR IGNORE INTO merchant_config (merchant_id, spend_cap_inr, max_hardware_items) VALUES (?, ?, ?)', ('merchant_b', 5000, 1))
     
     conn.commit()
     conn.close()
 
-def log_event(session_id: str, event_type: str, details: dict, reason: str = "", status: str = "INFO"):
+def log_event(session_id: str, merchant_id: str, actor_type: str, event_type: str, details: dict, reason: str = "", status: str = "INFO"):
     """
     Logs an event to the SQLite database.
     event_type: 'AGENT_ACTION', 'GATING_CHECK', 'PAYMENT_ATTEMPT'
@@ -56,9 +59,9 @@ def log_event(session_id: str, event_type: str, details: dict, reason: str = "",
     cursor = conn.cursor()
     timestamp = datetime.utcnow().isoformat()
     cursor.execute('''
-        INSERT INTO logs (timestamp, session_id, event_type, details, reason, status)
-        VALUES (?, ?, ?, ?, ?, ?)
-    ''', (timestamp, session_id, event_type, json.dumps(details), reason, status))
+        INSERT INTO logs (timestamp, session_id, merchant_id, actor_type, event_type, details, reason, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (timestamp, session_id, merchant_id, actor_type, event_type, json.dumps(details), reason, status))
     conn.commit()
     conn.close()
 
@@ -92,16 +95,34 @@ def get_chat_history(session_id: str) -> list:
     conn.close()
     return [{"role": row["role"], "content": row["content"]} for row in rows]
 
-def get_merchant_config() -> dict:
+def get_merchant_config(merchant_id: str) -> dict:
     """
-    Retrieves the current dynamic gating configurations.
+    Retrieves the current dynamic gating configurations for a merchant.
     """
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute('SELECT key, value FROM merchant_config')
-    rows = cursor.fetchall()
+    cursor.execute('SELECT spend_cap_inr, max_hardware_items FROM merchant_config WHERE merchant_id = ?', (merchant_id,))
+    row = cursor.fetchone()
     conn.close()
-    return {row["key"]: row["value"] for row in rows}
+    if row:
+        return {"spend_cap_inr": row["spend_cap_inr"], "max_hardware_items": row["max_hardware_items"]}
+    return {}
+
+def update_merchant_config(merchant_id: str, spend_cap_inr: int, max_hardware_items: int):
+    """
+    Updates the dynamic gating configuration. EXCLUSIVELY CALLED BY ADMIN PATH.
+    """
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute('''
+        INSERT INTO merchant_config (merchant_id, spend_cap_inr, max_hardware_items)
+        VALUES (?, ?, ?)
+        ON CONFLICT(merchant_id) DO UPDATE SET
+            spend_cap_inr=excluded.spend_cap_inr,
+            max_hardware_items=excluded.max_hardware_items
+    ''', (merchant_id, spend_cap_inr, max_hardware_items))
+    conn.commit()
+    conn.close()
 
 # Initialize DB when module is imported
 init_db()

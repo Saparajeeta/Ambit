@@ -18,7 +18,7 @@ def get_gemini_client():
         return None
     return genai.Client(api_key=api_key)
 
-def process_request(user_query: str, history: List[Dict[str, str]] = None) -> Dict[str, Any]:
+def process_request(user_query: str, merchant_id: str = "merchant_a", history: List[Dict[str, str]] = None) -> Dict[str, Any]:
     """
     Takes user query, returns a dict with:
     - reasoning: str
@@ -26,7 +26,7 @@ def process_request(user_query: str, history: List[Dict[str, str]] = None) -> Di
     - reply_to_user: str
     """
     # Use RAG to get only the top 4 most relevant items for the user's query
-    catalog_subset = query_catalog(user_query, n_results=4)
+    catalog_subset = query_catalog(user_query, merchant_id=merchant_id, n_results=4)
     client = get_gemini_client()
     
     if not client:
@@ -46,6 +46,7 @@ def process_request(user_query: str, history: List[Dict[str, str]] = None) -> Di
     prompt = f"""
 You are an AI B2B Sales Assistant for Razorpay's bounded checkout system.
 Your job is to recommend Razorpay products, software, and hardware from the catalog based on the merchant's query, and build a cart.
+If the merchant is ready to checkout, tell them that a Razorpay Payment Link will be automatically generated for them in the dashboard. Do not tell them a sales rep will contact them.
 You must return your response in strictly valid JSON format with the following keys:
 - "reasoning": A clear, step-by-step human-readable explanation of why you chose these Razorpay products. Include reasoning based on the chat history if applicable.
 - "cart_skus": A list of SKU strings representing the products you want to put in the cart (accumulating previous choices if the user is adding to the cart).

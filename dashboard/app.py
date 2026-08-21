@@ -5,97 +5,233 @@ import json
 import os
 import requests
 import uuid
+import altair as alt
 
-st.set_page_config(page_title="Ambit Audit Dashboard", layout="wide")
+st.set_page_config(page_title="Ambit Agentic Checkout", layout="wide", initial_sidebar_state="expanded")
+
+# --- CUSTOM CSS ---
+st.markdown("""
+<style>
+    /* Global Theme Overrides */
+    .stApp {
+        background-color: #F8F9FB;
+        color: #0B1F3A;
+        font-family: 'Inter', system-ui, sans-serif;
+    }
+    
+    h1, h2, h3, h4, h5, h6 {
+        color: #0B1F3A !important;
+        font-weight: 600 !important;
+    }
+
+    /* Cards */
+    .audit-card {
+        background: white;
+        border-radius: 12px;
+        padding: 16px;
+        margin-bottom: 12px;
+        box-shadow: 0 2px 8px rgba(11, 31, 58, 0.05);
+        border: 1px solid #E2E8F0;
+        border-left: 4px solid #94A3B8; /* Default gray border */
+    }
+    
+    .audit-card.approved { border-left-color: #16A34A; }
+    .audit-card.blocked { border-left-color: #DC2626; }
+    
+    /* Buttons / Payment Links */
+    .payment-btn {
+        display: inline-block;
+        background-color: #2B6FF0;
+        color: white !important;
+        padding: 8px 16px;
+        border-radius: 6px;
+        text-decoration: none;
+        font-weight: 500;
+        margin-top: 8px;
+    }
+    .payment-btn:hover { background-color: #1a56cc; }
+    
+    /* Chat Bubbles */
+    .chat-bubble-user {
+        background-color: #2B6FF0;
+        color: white;
+        padding: 12px;
+        border-radius: 12px 12px 0 12px;
+        margin: 8px 0 8px 20%;
+        text-align: right;
+        box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+    }
+    .chat-bubble-agent {
+        background-color: white;
+        color: #0B1F3A;
+        padding: 12px;
+        border-radius: 12px 12px 12px 0;
+        margin: 8px 20% 8px 0;
+        border: 1px solid #E2E8F0;
+        box-shadow: 0 1px 4px rgba(0,0,0,0.05);
+    }
+</style>
+""", unsafe_allow_html=True)
 
 DB_PATH = os.path.join(os.path.dirname(__file__), '..', 'audit_logs.db')
 
-def get_logs():
+def get_logs(merchant_id: str):
     if not os.path.exists(DB_PATH):
         return pd.DataFrame()
     conn = sqlite3.connect(DB_PATH)
-    df = pd.read_sql_query("SELECT * FROM logs ORDER BY timestamp DESC", conn)
+    df = pd.read_sql_query("SELECT * FROM logs WHERE merchant_id = ? ORDER BY timestamp DESC", conn, params=(merchant_id,))
     conn.close()
     return df
 
-st.title("Ambit - Agentic Checkout Audit Trail")
-st.markdown("Monitor every decision made by the AI agent and the gating layer.")
-
-# Initialize dynamic session
-if "session_id" not in st.session_state:
-    st.session_state.session_id = str(uuid.uuid4())
-
-st.sidebar.title("Chat with Agent")
-st.sidebar.markdown(f"**Session ID:** `{st.session_state.session_id[:8]}`")
-user_query = st.sidebar.text_input("What do you want to buy?")
-if st.sidebar.button("Send") and user_query:
-    with st.spinner("Agent is thinking..."):
-        try:
-            res = requests.post(
-                "http://localhost:8000/chat",
-                json={"session_id": st.session_state.session_id, "query": user_query}
-            )
-            if res.status_code == 200:
-                data = res.json()
-                st.sidebar.success("Success!")
-                st.sidebar.markdown(f"**Agent Reply:** {data.get('agent_reply')}")
-            else:
-                st.sidebar.error(f"Error: {res.status_code}")
-        except Exception as e:
-            st.sidebar.error("Could not connect to FastAPI backend. Is it running?")
-
-df = get_logs()
-
-if df.empty:
-    st.info("No audit logs found yet. Start interacting with the backend to generate logs.")
-else:
-    # Stats
-    st.header("Quick Stats")
-    col1, col2, col3, col4 = st.columns(4)
+# --- SIDEBAR: Merchant Config & Chat ---
+with st.sidebar:
+    st.image("https://razorpay.com/assets/razorpay-logo.svg", width=150)
+    st.title("Settings")
     
-    total_logs = len(df)
-    total_gating = len(df[df['event_type'] == 'GATING_CHECK'])
-    gating_approved = len(df[(df['event_type'] == 'GATING_CHECK') & (df['status'] == 'APPROVED')])
-    gating_blocked = len(df[(df['event_type'] == 'GATING_CHECK') & (df['status'] == 'BLOCKED')])
-    
-    col1.metric("Total Events Logged", total_logs)
-    col2.metric("Total Checkouts Attempted", total_gating)
-    col3.metric("Checkouts Approved", gating_approved)
-    col4.metric("Checkouts Blocked", gating_blocked)
+    selected_merchant = st.selectbox("Active Merchant", ["merchant_a", "merchant_b"])
     
     st.divider()
+    st.title("Filters")
+    actor_filter = st.radio("View Actor Type", ["All", "Human", "AI Buyer"])
     
-    st.header("Live Audit Feed")
+    # Reset session if merchant changes
+    if "current_merchant" not in st.session_state or st.session_state.current_merchant != selected_merchant:
+        st.session_state.session_id = str(uuid.uuid4())
+        st.session_state.current_merchant = selected_merchant
+        st.session_state.chat_history = []
+        
+    st.divider()
+    
+    st.title("Sales Agent Chat")
+    
+    # Render chat history bubbles
+    for msg in st.session_state.chat_history:
+        if msg["role"] == "user":
+            st.markdown(f'<div class="chat-bubble-user">{msg["content"]}</div>', unsafe_allow_html=True)
+        else:
+            st.markdown(f'<div class="chat-bubble-agent">{msg["content"]}</div>', unsafe_allow_html=True)
+            
+    user_query = st.chat_input("Ask for a product...")
+    if user_query:
+        st.session_state.chat_history.append({"role": "user", "content": user_query})
+        st.rerun()
+
+# Execute chat API call after rerun if user just submitted
+if len(st.session_state.chat_history) > 0 and st.session_state.chat_history[-1]["role"] == "user":
+    user_query = st.session_state.chat_history[-1]["content"]
+    with st.sidebar:
+        with st.spinner("Thinking..."):
+            try:
+                res = requests.post(
+                    "http://localhost:8000/chat",
+                    json={
+                        "session_id": st.session_state.session_id, 
+                        "query": user_query,
+                        "merchant_id": selected_merchant
+                    }
+                )
+                if res.status_code == 200:
+                    data = res.json()
+                    st.session_state.chat_history.append({"role": "agent", "content": data.get("agent_reply")})
+                    st.rerun()
+                else:
+                    st.error(f"Error: {res.status_code}")
+            except Exception as e:
+                st.error("Could not connect to FastAPI backend.")
+
+# --- MAIN DASHBOARD ---
+st.title("Transactions & Guardrails")
+st.markdown(f"**Merchant ID:** `{selected_merchant}`")
+
+df = get_logs(selected_merchant)
+
+if actor_filter == "Human":
+    df = df[df['actor_type'] == 'human']
+elif actor_filter == "AI Buyer":
+    df = df[df['actor_type'] == 'ai_buyer']
+
+if df.empty:
+    st.info(f"No audit logs found for {selected_merchant}. Start chatting to generate data!")
+else:
+    # --- ANALYTICS ---
+    df['timestamp'] = pd.to_datetime(df['timestamp'])
+    
+    col1, col2, col3 = st.columns([1, 1, 1])
+    
+    with col1:
+        st.subheader("Transaction Volume")
+        vol_chart = alt.Chart(df).mark_line(point=True, color="#2B6FF0").encode(
+            x=alt.X('timestamp:T', title='Time'),
+            y=alt.Y('count():Q', title='Events')
+        ).properties(height=250)
+        st.altair_chart(vol_chart, use_container_width=True)
+        
+    with col2:
+        st.subheader("Gating Status")
+        gating_df = df[df['event_type'] == 'GATING_CHECK']
+        if not gating_df.empty:
+            donut = alt.Chart(gating_df).mark_arc(innerRadius=50).encode(
+                theta=alt.Theta(field="status", aggregate="count"),
+                color=alt.Color(field="status", scale=alt.Scale(domain=['APPROVED', 'BLOCKED'], range=['#16A34A', '#DC2626'])),
+                tooltip=['status', 'count()']
+            ).properties(height=250)
+            st.altair_chart(donut, use_container_width=True)
+        else:
+            st.write("No gating checks yet.")
+            
+    with col3:
+        st.subheader("Block Reasons")
+        blocked_df = df[(df['event_type'] == 'GATING_CHECK') & (df['status'] == 'BLOCKED')]
+        if not blocked_df.empty:
+            bar = alt.Chart(blocked_df).mark_bar(color="#DC2626").encode(
+                x=alt.X('count():Q', title='Count'),
+                y=alt.Y('reason:N', title='', sort='-x', axis=alt.Axis(labelLimit=150)),
+                tooltip=['reason', 'count()']
+            ).properties(height=250)
+            st.altair_chart(bar, use_container_width=True)
+        else:
+            st.write("No blocks yet.")
+
+    st.divider()
+    
+    # --- AUDIT FEED ---
+    st.subheader("Audit Feed")
     
     for _, row in df.iterrows():
-        with st.container():
-            col_icon, col_content = st.columns([1, 11])
-            
-            event_type = row['event_type']
-            status = row['status']
-            
-            with col_icon:
-                if event_type == 'AGENT_ACTION':
-                    st.markdown("🤖")
-                elif event_type == 'GATING_CHECK':
-                    st.markdown("🛡️" if status == "APPROVED" else "🛑")
-                else:
-                    st.markdown("💳")
-                    
-            with col_content:
-                st.markdown(f"**{event_type}** - {row['timestamp']} (Session: {row['session_id']})")
+        status = row['status']
+        event_type = row['event_type']
+        
+        css_class = "audit-card"
+        if status in ["APPROVED", "SUCCESS"]: css_class += " approved"
+        elif status in ["BLOCKED", "FAILED"]: css_class += " blocked"
+        
+        # Build card HTML
+        details_html = ""
+        if event_type == "PAYMENT_ATTEMPT" and status == "SUCCESS":
+            details = json.loads(row['details'])
+            payment_link = details.get('payment_link', {}).get('short_url', '')
+            if payment_link:
+                details_html = f"<br><a href='{payment_link}' target='_blank' class='payment-btn'>Pay Now</a>"
                 
-                if status == "BLOCKED" or status == "FAILED":
-                    st.error(f"**Status:** {status} | **Reason:** {row['reason']}")
-                elif status == "APPROVED" or status == "SUCCESS":
-                    st.success(f"**Status:** {status} | **Reason:** {row['reason']}")
-                else:
-                    st.info(f"**Reason/Notes:** {row['reason']}")
-                
-                with st.expander("View Raw Details (JSON)"):
-                    try:
-                        details_dict = json.loads(row['details'])
-                        st.json(details_dict)
-                    except json.JSONDecodeError:
-                        st.write(row['details'])
-            st.divider()
+        # Determine Icon
+        icon = "💳"
+        if event_type == 'AGENT_ACTION': icon = "🤖"
+        elif event_type == 'GATING_CHECK': icon = "🛡️"
+        
+        st.markdown(f"""
+        <div class="{css_class}">
+            <strong style="color: #0B1F3A;">{icon} {event_type}</strong> 
+            <span style="color: #64748B; font-size: 0.9em;">| {row['timestamp'].strftime('%Y-%m-%d %H:%M:%S')}</span>
+            <span style="float:right; font-size:1.2em;" title="Actor Type">{"👤" if row['actor_type'] == 'human' else "🤖 (AI Buyer)"}</span>
+            <br>
+            <span style="font-weight: 500;">Status:</span> {status}<br>
+            <span style="font-weight: 500;">Reason:</span> {row['reason']}
+            {details_html}
+        </div>
+        """, unsafe_allow_html=True)
+        
+        with st.expander("Raw JSON"):
+            try:
+                st.json(json.loads(row['details']))
+            except:
+                st.write(row['details'])
