@@ -12,7 +12,7 @@ load_dotenv()
 from agent.agent import process_request, get_items_from_skus
 from gating.limits import check_cart_limits
 from payments.razorpay_client import create_test_order
-from audit.logger import log_event
+from audit.logger import log_event, log_chat_message, get_chat_history
 
 app = FastAPI(title="Ambit Bounded Checkout API")
 
@@ -37,8 +37,17 @@ async def root():
 async def chat_endpoint(req: ChatRequest):
     session_id = req.session_id
     
-    # 1. Agent processes request
-    agent_result = process_request(req.query)
+    # Log user message to memory
+    log_chat_message(session_id, "user", req.query)
+    
+    # Fetch history
+    history = get_chat_history(session_id)
+    
+    # 1. Agent processes request (pass history excluding current query since it's passed directly)
+    # The current query was just added to DB, so we slice the history to omit the last entry to avoid duplication in prompt if we handle it that way,
+    # or we can pass the history up to the previous turn.
+    past_history = history[:-1] if len(history) > 0 else []
+    agent_result = process_request(req.query, history=past_history)
     
     # Log agent action
     log_event(
@@ -50,6 +59,10 @@ async def chat_endpoint(req: ChatRequest):
     
     cart_skus = agent_result.get("cart_skus", [])
     agent_reply = agent_result.get("reply_to_user", "")
+    
+    # Log agent reply to memory
+    if agent_reply:
+        log_chat_message(session_id, "agent", agent_reply)
     
     cart_items = get_items_from_skus(cart_skus)
     

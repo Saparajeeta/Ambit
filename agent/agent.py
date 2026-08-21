@@ -4,6 +4,8 @@ from google import genai
 from google.genai import types
 from typing import List, Dict, Any
 
+from catalog.vector_store import query_catalog
+
 CATALOG_PATH = os.path.join(os.path.dirname(__file__), '..', 'catalog', 'catalog.json')
 
 def load_catalog() -> List[Dict]:
@@ -16,14 +18,15 @@ def get_gemini_client():
         return None
     return genai.Client(api_key=api_key)
 
-def process_request(user_query: str) -> Dict[str, Any]:
+def process_request(user_query: str, history: List[Dict[str, str]] = None) -> Dict[str, Any]:
     """
     Takes user query, returns a dict with:
     - reasoning: str
     - cart_skus: list of str
     - reply_to_user: str
     """
-    catalog = load_catalog()
+    # Use RAG to get only the top 4 most relevant items for the user's query
+    catalog_subset = query_catalog(user_query, n_results=4)
     client = get_gemini_client()
     
     if not client:
@@ -33,17 +36,25 @@ def process_request(user_query: str) -> Dict[str, Any]:
             "reply_to_user": "I am currently unavailable due to missing configuration."
         }
     
+    # Format the chat history
+    history_str = ""
+    if history:
+        history_str = "Conversation History:\n"
+        for msg in history:
+            history_str += f"{msg['role'].capitalize()}: {msg['content']}\n"
+    
     prompt = f"""
 You are an AI B2B Sales Assistant for Razorpay's bounded checkout system.
 Your job is to recommend Razorpay products, software, and hardware from the catalog based on the merchant's query, and build a cart.
 You must return your response in strictly valid JSON format with the following keys:
-- "reasoning": A clear, step-by-step human-readable explanation of why you chose these Razorpay products.
-- "cart_skus": A list of SKU strings representing the products you want to put in the cart.
+- "reasoning": A clear, step-by-step human-readable explanation of why you chose these Razorpay products. Include reasoning based on the chat history if applicable.
+- "cart_skus": A list of SKU strings representing the products you want to put in the cart (accumulating previous choices if the user is adding to the cart).
 - "reply_to_user": A professional, helpful response to the merchant explaining what you found.
 
-Here is the Razorpay B2B product catalog:
-{json.dumps(catalog, indent=2)}
+Here are the most relevant Razorpay products found in the catalog for this query:
+{json.dumps(catalog_subset, indent=2)}
 
+{history_str}
 Merchant Query: "{user_query}"
 """
     try:

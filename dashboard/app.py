@@ -3,6 +3,8 @@ import sqlite3
 import pandas as pd
 import json
 import os
+import requests
+import uuid
 
 st.set_page_config(page_title="Ambit Audit Dashboard", layout="wide")
 
@@ -18,6 +20,29 @@ def get_logs():
 
 st.title("Ambit - Agentic Checkout Audit Trail")
 st.markdown("Monitor every decision made by the AI agent and the gating layer.")
+
+# Initialize dynamic session
+if "session_id" not in st.session_state:
+    st.session_state.session_id = str(uuid.uuid4())
+
+st.sidebar.title("Chat with Agent")
+st.sidebar.markdown(f"**Session ID:** `{st.session_state.session_id[:8]}`")
+user_query = st.sidebar.text_input("What do you want to buy?")
+if st.sidebar.button("Send") and user_query:
+    with st.spinner("Agent is thinking..."):
+        try:
+            res = requests.post(
+                "http://localhost:8000/chat",
+                json={"session_id": st.session_state.session_id, "query": user_query}
+            )
+            if res.status_code == 200:
+                data = res.json()
+                st.sidebar.success("Success!")
+                st.sidebar.markdown(f"**Agent Reply:** {data.get('agent_reply')}")
+            else:
+                st.sidebar.error(f"Error: {res.status_code}")
+        except Exception as e:
+            st.sidebar.error("Could not connect to FastAPI backend. Is it running?")
 
 df = get_logs()
 

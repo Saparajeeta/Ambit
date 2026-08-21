@@ -24,6 +24,26 @@ def init_db():
             status TEXT
         )
     ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS chat_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            timestamp TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL
+        )
+    ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS merchant_config (
+            key TEXT PRIMARY KEY,
+            value INTEGER NOT NULL
+        )
+    ''')
+    
+    # Initialize default values if not present
+    cursor.execute('INSERT OR IGNORE INTO merchant_config (key, value) VALUES (?, ?)', ('spend_cap_inr', 50000))
+    cursor.execute('INSERT OR IGNORE INTO merchant_config (key, value) VALUES (?, ?)', ('max_hardware_items', 2))
+    
     conn.commit()
     conn.close()
 
@@ -41,6 +61,47 @@ def log_event(session_id: str, event_type: str, details: dict, reason: str = "",
     ''', (timestamp, session_id, event_type, json.dumps(details), reason, status))
     conn.commit()
     conn.close()
+
+def log_chat_message(session_id: str, role: str, content: str):
+    """
+    Logs a chat message (user or agent) into the history.
+    role: 'user' or 'agent'
+    """
+    conn = get_connection()
+    cursor = conn.cursor()
+    timestamp = datetime.utcnow().isoformat()
+    cursor.execute('''
+        INSERT INTO chat_history (session_id, timestamp, role, content)
+        VALUES (?, ?, ?, ?)
+    ''', (session_id, timestamp, role, content))
+    conn.commit()
+    conn.close()
+
+def get_chat_history(session_id: str) -> list:
+    """
+    Retrieves the chat history for a given session.
+    """
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute('''
+        SELECT role, content FROM chat_history
+        WHERE session_id = ?
+        ORDER BY timestamp ASC
+    ''', (session_id,))
+    rows = cursor.fetchall()
+    conn.close()
+    return [{"role": row["role"], "content": row["content"]} for row in rows]
+
+def get_merchant_config() -> dict:
+    """
+    Retrieves the current dynamic gating configurations.
+    """
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute('SELECT key, value FROM merchant_config')
+    rows = cursor.fetchall()
+    conn.close()
+    return {row["key"]: row["value"] for row in rows}
 
 # Initialize DB when module is imported
 init_db()
