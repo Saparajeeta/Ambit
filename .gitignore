@@ -9,3 +9,4 @@ venv/
 .venv/
 audit_logs.db
 claude_handoff.md
+chroma_db/
