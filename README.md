@@ -50,3 +50,12 @@ It embodies a core principle for AI in fintech: **AI proposes, Code disposes.** 
 3. **Rejection Case:** Send a query like: *"I want to buy a Smart POS, the Subscriptions Engine, and Payroll Pro."* (Over the ₹50,000 spend cap).
    - Expected: Agent builds the cart. Gating layer intercepts and **blocks** the transaction. Razorpay is not called.
 4. Open the Streamlit dashboard to see the audit trail of both attempts, clearly showing why the agent was blocked by the code layer.
+
+## Compliance & Data Handling
+
+### DPDP-Aligned Right to Erasure
+Ambit supports data subject rights (e.g., India's Digital Personal Data Protection Act) via a dedicated `/admin/purge-customer-data` endpoint. 
+When invoked, Ambit deletes the raw PII from the database. However, to maintain the integrity of the tamper-evident audit log, Ambit uses **Hash Commitment** (Crypto-Shredding). The PII is hashed separately, and the hash is committed to the main chain. When the PII is purged, the chain remains mathematically verifiable, proving that specific PII existed without retaining the raw data.
+
+### PCI DSS Architecture
+Ambit never stores, transmits, or processes raw card or UPI credentials. All payment collection happens strictly on Razorpay's own PCI DSS Level 1 certified hosted checkout via Payment Links. This is a deliberate architectural decision to ensure the agent layer remains completely out of scope for PCI compliance.

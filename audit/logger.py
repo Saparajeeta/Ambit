@@ -2,6 +2,7 @@ import sqlite3
 import json
 from datetime import datetime
 import os
+import hashlib
 
 DB_PATH = os.path.join(os.path.dirname(__file__), '..', 'audit_logs.db')
 
@@ -23,7 +24,11 @@ def init_db():
             event_type TEXT NOT NULL,
             details TEXT,
             reason TEXT,
-            status TEXT
+            status TEXT,
+            pii_hash TEXT,
+            customer_pii TEXT,
+            prev_hash TEXT,
+            entry_hash TEXT
         )
     ''')
     cursor.execute('''
@@ -50,18 +55,56 @@ def init_db():
     conn.commit()
     conn.close()
 
+def sanitize_for_log(text: str) -> str:
+    """Masks any leaked secrets in the log strings."""
+    if not text: return text
+    for key in ["GEMINI_API_KEY", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"]:
+        val = os.environ.get(key)
+        if val and val in text:
+            text = text.replace(val, "***REDACTED***")
+    return text
+
 def log_event(session_id: str, merchant_id: str, actor_type: str, event_type: str, details: dict, reason: str = "", status: str = "INFO"):
     """
-    Logs an event to the SQLite database.
-    event_type: 'AGENT_ACTION', 'GATING_CHECK', 'PAYMENT_ATTEMPT'
+    Logs an event to the SQLite database with tamper-evident hash chaining and PII hash commitment.
     """
     conn = get_connection()
     cursor = conn.cursor()
+    cursor.execute("BEGIN EXCLUSIVE") # Lock for sequential hashing
+    
+    customer_pii = None
+    pii_hash = ""
+    
+    # Hash Commitment logic for PII
+    payment_link = details.get("payment_link", {})
+    if isinstance(payment_link, dict) and "customer" in payment_link:
+        cust = payment_link["customer"]
+        if isinstance(cust, dict):
+            customer_pii = json.dumps(cust)
+            pii_string = f"{cust.get('name', '')}{cust.get('email', '')}{cust.get('contact', '')}"
+            pii_hash = hashlib.sha256(pii_string.encode()).hexdigest()
+            # Remove raw PII from the main details JSON
+            del details["payment_link"]["customer"]
+
+    details_str = sanitize_for_log(json.dumps(details))
+    reason = sanitize_for_log(reason)
+    
+    # Get prev_hash
+    cursor.execute("SELECT entry_hash FROM logs ORDER BY id DESC LIMIT 1")
+    row = cursor.fetchone()
+    prev_hash = row["entry_hash"] if row and row["entry_hash"] else "GENESIS"
+    
     timestamp = datetime.utcnow().isoformat()
+    
+    # Compute entry_hash
+    hash_input = f"{prev_hash}{timestamp}{session_id}{merchant_id}{actor_type}{event_type}{details_str}{reason}{status}{pii_hash}"
+    entry_hash = hashlib.sha256(hash_input.encode()).hexdigest()
+
     cursor.execute('''
-        INSERT INTO logs (timestamp, session_id, merchant_id, actor_type, event_type, details, reason, status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (timestamp, session_id, merchant_id, actor_type, event_type, json.dumps(details), reason, status))
+        INSERT INTO logs (timestamp, session_id, merchant_id, actor_type, event_type, details, reason, status, pii_hash, customer_pii, prev_hash, entry_hash)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (timestamp, session_id, merchant_id, actor_type, event_type, details_str, reason, status, pii_hash, customer_pii, prev_hash, entry_hash))
+    
     conn.commit()
     conn.close()
 
@@ -123,6 +166,46 @@ def update_merchant_config(merchant_id: str, spend_cap_inr: int, max_hardware_it
     ''', (merchant_id, spend_cap_inr, max_hardware_items))
     conn.commit()
     conn.close()
+
+def check_idempotency(receipt_id: str) -> dict:
+    """Checks if a payment link was already generated for this exact cart + session."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT details, status FROM logs WHERE event_type='PAYMENT_ATTEMPT' AND details LIKE ?", (f'%"{receipt_id}"%',))
+    row = cursor.fetchone()
+    conn.close()
+    if row:
+        details = json.loads(row["details"])
+        if details.get("receipt_id") == receipt_id:
+            return {"payment_link": details.get("payment_link"), "status": row["status"]}
+    return {}
+
+def verify_audit_integrity() -> dict:
+    """Walks the hash chain to verify immutability."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM logs ORDER BY id ASC")
+    rows = cursor.fetchall()
+    conn.close()
+    
+    prev = "GENESIS"
+    for r in rows:
+        hash_input = f"{prev}{r['timestamp']}{r['session_id']}{r['merchant_id']}{r['actor_type']}{r['event_type']}{r['details']}{r['reason']}{r['status']}{r['pii_hash']}"
+        expected = hashlib.sha256(hash_input.encode()).hexdigest()
+        if expected != r['entry_hash']:
+            return {"intact": False, "broken_at_id": r['id']}
+        prev = expected
+    return {"intact": True, "broken_at_id": None}
+
+def purge_customer_pii(session_id: str) -> int:
+    """Deletes raw PII for a session without breaking the hash chain (Hash Commitment)."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE logs SET customer_pii = NULL WHERE session_id = ? AND customer_pii IS NOT NULL", (session_id,))
+    rows_affected = cursor.rowcount
+    conn.commit()
+    conn.close()
+    return rows_affected
 
 # Initialize DB when module is imported
 init_db()

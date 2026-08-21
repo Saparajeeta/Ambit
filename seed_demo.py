@@ -3,69 +3,58 @@ import sqlite3
 import json
 import uuid
 from datetime import datetime, timedelta
-from audit.logger import init_db
+from audit.logger import init_db, log_event, log_chat_message
 
 DB_PATH = os.path.join(os.path.dirname(__file__), 'audit_logs.db')
 
 def seed_data():
     init_db()
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-
-    # Create a past timestamp
-    now = datetime.utcnow()
-    t1 = (now - timedelta(minutes=10)).isoformat()
-    t2 = (now - timedelta(minutes=9)).isoformat()
-    t3 = (now - timedelta(minutes=8)).isoformat()
 
     # --- MERCHANT A: SUCCESSFUL DEMO ---
     session_a = str(uuid.uuid4())
     merchant_a = "merchant_a"
 
     # Chat history
-    cursor.execute('''INSERT INTO chat_history (session_id, timestamp, role, content) VALUES (?, ?, ?, ?)''', (session_a, t1, "user", "I need to buy a smart POS device for my store."))
-    cursor.execute('''INSERT INTO chat_history (session_id, timestamp, role, content) VALUES (?, ?, ?, ?)''', (session_a, t2, "agent", "I found the Razorpay Smart POS Device for ₹12500. I have added it to your cart. Is there anything else you need?"))
-    cursor.execute('''INSERT INTO chat_history (session_id, timestamp, role, content) VALUES (?, ?, ?, ?)''', (session_a, t3, "user", "No, just checkout."))
+    log_chat_message(session_a, "user", "I need to buy a smart POS device for my store.")
+    log_chat_message(session_a, "agent", "I found the Razorpay Smart POS Device for ₹12500. I have added it to your cart. Is there anything else you need?")
+    log_chat_message(session_a, "user", "No, just checkout.")
     
     # Logs
-    cursor.execute('''INSERT INTO logs (timestamp, session_id, merchant_id, actor_type, event_type, details, reason, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
-        (t1, session_a, merchant_a, "human", "AGENT_ACTION", json.dumps({"query": "checkout", "skus": ["rzp_pos_smart"]}), "User requested to checkout the single Smart POS device.", "INFO"))
+    log_event(session_id=session_a, merchant_id=merchant_a, actor_type="human", event_type="AGENT_ACTION", details={"query": "checkout", "skus": ["rzp_pos_smart"]}, reason="User requested to checkout the single Smart POS device.", status="INFO")
     
-    cursor.execute('''INSERT INTO logs (timestamp, session_id, merchant_id, actor_type, event_type, details, reason, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
-        (t2, session_a, merchant_a, "human", "GATING_CHECK", json.dumps({"cart": [{"id": "rzp_pos_smart", "name": "Razorpay Smart POS Device", "price_inr": 12500, "category": "hardware"}]}), "Cart approved. Within dynamic spend and category limits.", "APPROVED"))
+    log_event(session_id=session_a, merchant_id=merchant_a, actor_type="human", event_type="GATING_CHECK", details={"cart": [{"id": "rzp_pos_smart", "name": "Razorpay Smart POS Device", "price_inr": 12500, "category": "hardware"}]}, reason="Cart approved. Within dynamic spend and category limits.", status="APPROVED")
 
-    cursor.execute('''INSERT INTO logs (timestamp, session_id, merchant_id, actor_type, event_type, details, reason, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
-        (t3, session_a, merchant_a, "human", "PAYMENT_ATTEMPT", json.dumps({
+    payment_link_payload = {
+        "short_url": "https://rzp.io/i/example_link",
+        "customer": {
+            "name": "Test Merchant Buyer",
+            "email": "buyer@testmerchant.com",
+            "contact": "+919876543210"
+        }
+    }
+
+    log_event(session_id=session_a, merchant_id=merchant_a, actor_type="human", event_type="PAYMENT_ATTEMPT", details={
             "receipt_id": "rcpt_test_a", 
             "amount_inr": 12500, 
-            "payment_link": {"short_url": "https://rzp.io/i/example_link"}
-        }), "Payment link generated: https://rzp.io/i/example_link", "SUCCESS"))
-
+            "payment_link": payment_link_payload
+        }, reason="Payment link generated: https://rzp.io/i/example_link", status="SUCCESS")
 
     # --- MERCHANT B: BLOCKED DEMO ---
     session_b = str(uuid.uuid4())
     merchant_b = "merchant_b"
 
-    t4 = (now - timedelta(minutes=5)).isoformat()
-    t5 = (now - timedelta(minutes=4)).isoformat()
-    t6 = (now - timedelta(minutes=3)).isoformat()
-
-    cursor.execute('''INSERT INTO chat_history (session_id, timestamp, role, content) VALUES (?, ?, ?, ?)''', (session_b, t4, "user", "I want to buy 2 smart POS devices."))
-    cursor.execute('''INSERT INTO chat_history (session_id, timestamp, role, content) VALUES (?, ?, ?, ?)''', (session_b, t5, "agent", "I have added 2 Razorpay Smart POS Devices to your cart. Initiating checkout..."))
+    log_chat_message(session_b, "user", "I want to buy 2 smart POS devices.")
+    log_chat_message(session_b, "agent", "I have added 2 Razorpay Smart POS Devices to your cart. Initiating checkout...")
     
     # Logs
-    cursor.execute('''INSERT INTO logs (timestamp, session_id, merchant_id, actor_type, event_type, details, reason, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
-        (t4, session_b, merchant_b, "human", "AGENT_ACTION", json.dumps({"query": "buy 2 smart POS", "skus": ["rzp_pos_smart", "rzp_pos_smart"]}), "Merchant requested 2 smart POS devices.", "INFO"))
+    log_event(session_id=session_b, merchant_id=merchant_b, actor_type="human", event_type="AGENT_ACTION", details={"query": "buy 2 smart POS", "skus": ["rzp_pos_smart", "rzp_pos_smart"]}, reason="Merchant requested 2 smart POS devices.", status="INFO")
     
-    cursor.execute('''INSERT INTO logs (timestamp, session_id, merchant_id, actor_type, event_type, details, reason, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
-        (t5, session_b, merchant_b, "human", "GATING_CHECK", json.dumps({"cart": [
+    log_event(session_id=session_b, merchant_id=merchant_b, actor_type="human", event_type="GATING_CHECK", details={"cart": [
             {"id": "rzp_pos_smart", "name": "Razorpay Smart POS", "price_inr": 12500, "category": "hardware"},
             {"id": "rzp_pos_smart", "name": "Razorpay Smart POS", "price_inr": 12500, "category": "hardware"}
-        ]}), "Cart total ₹25000 exceeds the maximum allowed B2B spend cap of ₹5000.", "BLOCKED"))
+        ]}, reason="Cart total ₹25000 exceeds the maximum allowed B2B spend cap of ₹5000.", status="BLOCKED")
 
-    conn.commit()
-    conn.close()
-    print("Demo data seeded successfully.")
+    print("Demo data seeded successfully with hash chaining.")
 
 if __name__ == "__main__":
     seed_data()

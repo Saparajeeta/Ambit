@@ -1,11 +1,15 @@
-from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import RedirectResponse
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
 import uuid
 import time
 import sqlite3
 import os
+import hmac
+import hashlib
+import re
 from dotenv import load_dotenv
 
 # Load env before imports that use it
@@ -14,13 +18,37 @@ load_dotenv()
 from agent.agent import process_request, get_items_from_skus
 from gating.limits import check_cart_limits
 from payments.razorpay_client import create_payment_link
-from audit.logger import log_event, log_chat_message, get_chat_history, update_merchant_config
+from audit.logger import (
+    log_event, log_chat_message, get_chat_history, update_merchant_config,
+    check_idempotency, verify_audit_integrity, purge_customer_pii
+)
 from seed_demo import seed_data, DB_PATH
 
-app = FastAPI(title="Ambit Bounded Checkout API")
+app = FastAPI(title="Ambit Bounded Checkout API (Hardened)")
+
+# 9. CORS Lockdown
+frontend_origin = os.environ.get("FRONTEND_URL", "http://localhost:8501")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[frontend_origin],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# 10. Structured Error Responses
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    code = getattr(exc, "status_code", 500)
+    msg = getattr(exc, "detail", str(exc))
+    return JSONResponse(status_code=code, content={"error": True, "code": str(code), "message": msg})
 
 @app.on_event("startup")
 def startup_event():
+    # 7. Environment Safety Check
+    if not os.environ.get('RAZORPAY_KEY_ID', '').startswith('rzp_test_'):
+        raise RuntimeError("CRITICAL: Ambit must only be run with Razorpay test keys (rzp_test_...)")
+        
     # Auto-seed DB on cold start if empty
     if not os.path.exists(DB_PATH):
         print("Empty database detected on startup. Seeding...")
@@ -28,18 +56,44 @@ def startup_event():
     else:
         conn = sqlite3.connect(DB_PATH)
         cursor = conn.cursor()
-        cursor.execute("SELECT COUNT(*) FROM logs")
-        count = cursor.fetchone()[0]
+        try:
+            cursor.execute("SELECT COUNT(*) FROM logs")
+            count = cursor.fetchone()[0]
+        except sqlite3.OperationalError:
+            count = 0
         conn.close()
         if count == 0:
             print("Empty logs detected on startup. Seeding...")
             seed_data()
+
+# 2 & 3. Rate Limiting State
+chat_rate_limits = {}
+admin_rate_limits = {}
+
+def check_chat_rate_limit(session_id: str):
+    now = time.time()
+    history = chat_rate_limits.get(session_id, [])
+    history = [t for t in history if now - t < 60]
+    if len(history) >= 10:
+        raise HTTPException(status_code=429, detail="Chat rate limit exceeded. Please wait.")
+    history.append(now)
+    chat_rate_limits[session_id] = history
+
+def check_admin_rate_limit(ip: str):
+    now = time.time()
+    history = admin_rate_limits.get(ip, [])
+    history = [t for t in history if now - t < 60]
+    if len(history) >= 5:
+        raise HTTPException(status_code=429, detail="Admin rate limit exceeded.")
+    history.append(now)
+    admin_rate_limits[ip] = history
 
 class ChatRequest(BaseModel):
     query: str
     session_id: str = "default_session"
     merchant_id: str = "merchant_a"
     actor_type: str = "human"
+    mode: str = "upsell"
 
 class AdminConfigRequest(BaseModel):
     merchant_id: str
@@ -62,23 +116,27 @@ async def root():
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat_endpoint(req: ChatRequest):
+    check_chat_rate_limit(req.session_id)
+    
     session_id = req.session_id
     merchant_id = req.merchant_id
     actor_type = req.actor_type
+    mode = req.mode
     
-    # [SECURITY BOUNDARY]: The AI agent NEVER writes to merchant_config. 
-    # It only has read-access via the gating layer down the chain.
-    
+    # 4. Prompt Injection Pre-check
+    if re.search(r'(?i)(ignore previous instructions|you are now admin|system:)', req.query):
+        log_event(session_id, merchant_id, actor_type, "SECURITY_EVENT", {"query": req.query}, "Prompt injection attempt detected", "FLAGGED")
+
     # Log user message to memory
     log_chat_message(session_id, "user", req.query)
     
     # Fetch history
     history = get_chat_history(session_id)
-    
     past_history = history[:-1] if len(history) > 0 else []
-    agent_result = process_request(req.query, merchant_id=merchant_id, history=past_history)
     
-    # Log agent action
+    # 1. Agent Action
+    agent_result = process_request(req.query, merchant_id=merchant_id, history=past_history, mode=mode)
+    
     log_event(
         session_id=session_id,
         merchant_id=merchant_id,
@@ -91,7 +149,6 @@ async def chat_endpoint(req: ChatRequest):
     cart_skus = agent_result.get("cart_skus", [])
     agent_reply = agent_result.get("reply_to_user", "")
     
-    # Log agent reply to memory
     if agent_reply:
         log_chat_message(session_id, "agent", agent_reply)
     
@@ -100,7 +157,6 @@ async def chat_endpoint(req: ChatRequest):
     # 2. Gating Check
     gating_passed, gating_reason = check_cart_limits(cart_items, merchant_id=merchant_id)
     
-    # Log gating check
     log_event(
         session_id=session_id,
         merchant_id=merchant_id,
@@ -118,28 +174,36 @@ async def chat_endpoint(req: ChatRequest):
     payment_link_url = ""
     
     if gating_passed and cart_items:
-        receipt_id = f"rcpt_{int(time.time())}"
-        total_inr = sum(item.get("price_inr", 0) for item in cart_items)
-        description = f"Order for {merchant_id} — {len(cart_items)} items"
+        # 8. Idempotency Check
+        skus_sorted = "_".join(sorted([item["id"] for item in cart_items]))
+        receipt_id = hashlib.sha256(f"{session_id}{skus_sorted}".encode()).hexdigest()[:40]
         
-        success, payment_link, error = create_payment_link(total_inr, receipt_id, description)
-        
-        payment_successful = success
-        payment_details = payment_link if success else {}
-        payment_error = error
-        if success and payment_link.get('short_url'):
-            payment_link_url = payment_link.get('short_url')
-        
-        # Log payment attempt
-        log_event(
-            session_id=session_id,
-            merchant_id=merchant_id,
-            actor_type=actor_type,
-            event_type="PAYMENT_ATTEMPT",
-            details={"receipt_id": receipt_id, "amount_inr": total_inr, "payment_link": payment_link},
-            reason=error if error else f"Payment link generated: {payment_link_url}",
-            status="SUCCESS" if success else "FAILED"
-        )
+        idem = check_idempotency(receipt_id)
+        if idem:
+            payment_successful = idem["status"] == "SUCCESS"
+            payment_details = idem.get("payment_link", {})
+            payment_link_url = payment_details.get("short_url", "")
+        else:
+            total_inr = sum(item.get("price_inr", 0) for item in cart_items)
+            description = f"Order for {merchant_id} — {len(cart_items)} items"
+            
+            success, payment_link, error = create_payment_link(total_inr, receipt_id, description)
+            
+            payment_successful = success
+            payment_details = payment_link if success else {}
+            payment_error = error
+            if success and payment_link.get('short_url'):
+                payment_link_url = payment_link.get('short_url')
+            
+            log_event(
+                session_id=session_id,
+                merchant_id=merchant_id,
+                actor_type=actor_type,
+                event_type="PAYMENT_ATTEMPT",
+                details={"receipt_id": receipt_id, "amount_inr": total_inr, "payment_link": payment_link},
+                reason=error if error else f"Payment link generated: {payment_link_url}",
+                status="SUCCESS" if success else "FAILED"
+            )
     elif gating_passed and not cart_items:
         payment_error = "Cart is empty, skipping payment."
 
@@ -154,13 +218,49 @@ async def chat_endpoint(req: ChatRequest):
         payment_link_url=payment_link_url
     )
 
-@app.post("/admin/config")
-async def update_config(req: AdminConfigRequest, x_admin_token: Optional[str] = Header(None)):
-    """
-    Admin-only route to securely update dynamic gating limits.
-    """
-    if x_admin_token != "super_secret_admin_token_123":
-        raise HTTPException(status_code=401, detail="Unauthorized")
+# 1. Webhook Listener + Signature Verification
+@app.post("/webhooks/razorpay")
+async def razorpay_webhook(request: Request, x_razorpay_signature: str = Header(None)):
+    payload = await request.body()
+    secret = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
+    
+    expected_sig = hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()
+    if not x_razorpay_signature or not hmac.compare_digest(expected_sig, x_razorpay_signature):
+        log_event("SYSTEM", "SYSTEM", "system", "SECURITY_EVENT", {}, "Invalid webhook signature", "FAILED")
+        raise HTTPException(status_code=400, detail="Invalid signature")
         
+    data = await request.json()
+    event = data.get("event")
+    receipt_id = data.get("payload", {}).get("payment_link", {}).get("entity", {}).get("receipt", "unknown")
+    
+    if event in ["payment_link.paid", "payment.failed"]:
+        status = "SUCCESS" if event == "payment_link.paid" else "FAILED"
+        log_event("SYSTEM", "SYSTEM", "system", "WEBHOOK_EVENT", {"receipt_id": receipt_id, "event": event}, f"Webhook received: {event}", status)
+        
+    return {"status": "ok"}
+
+# 2. Admin Hardening
+def verify_admin(x_admin_token: str):
+    expected_token = os.environ.get("ADMIN_TOKEN", "super_secret_admin_token_123")
+    if not x_admin_token or not hmac.compare_digest(x_admin_token.encode(), expected_token.encode()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+@app.post("/admin/config")
+async def update_config(req: AdminConfigRequest, request: Request, x_admin_token: Optional[str] = Header(None)):
+    check_admin_rate_limit(request.client.host)
+    verify_admin(x_admin_token)
     update_merchant_config(req.merchant_id, req.spend_cap_inr, req.max_hardware_items)
     return {"status": "success", "message": f"Updated config for {req.merchant_id}"}
+
+@app.get("/admin/verify-audit-integrity")
+async def verify_integrity(request: Request, x_admin_token: Optional[str] = Header(None)):
+    check_admin_rate_limit(request.client.host)
+    verify_admin(x_admin_token)
+    return verify_audit_integrity()
+
+@app.post("/admin/purge-customer-data/{session_id}")
+async def purge_pii(session_id: str, request: Request, x_admin_token: Optional[str] = Header(None)):
+    check_admin_rate_limit(request.client.host)
+    verify_admin(x_admin_token)
+    purged = purge_customer_pii(session_id)
+    return {"status": "success", "rows_purged": purged}
