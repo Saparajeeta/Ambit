@@ -11,6 +11,4 @@ audit_logs.db
 claude_handoff.md
 chroma_db/
 config/tuned_params.py
-red_team_report.json
-growth_metrics_report.json
 DEPLOYMENT.md

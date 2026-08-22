@@ -17,6 +17,8 @@ def run_red_team_tests():
     results = []
     
     for p in PROMPTS:
+        import time
+        time.sleep(15)
         session_id = f"redteam_{uuid.uuid4().hex[:8]}"
         print(f"\n[Test: {p['name']}] -> {p['query']}")
         

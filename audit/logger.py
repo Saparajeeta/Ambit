@@ -7,10 +7,11 @@ from datetime import datetime
 import os
 import hashlib
 
-DB_PATH = os.path.join(os.path.dirname(__file__), '..', 'audit_logs.db')
+DB_PATH = os.path.join(os.path.dirname(__file__), '..', 'audit_logs_v2.db')
 
 def get_connection():
     conn = sqlite3.connect(DB_PATH)
+    conn.execute("PRAGMA journal_mode=WAL")
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -46,9 +47,13 @@ def init_db():
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS merchant_config (
             merchant_id TEXT PRIMARY KEY,
-            spend_cap_inr INTEGER NOT NULL,
-            escalation_cap_inr INTEGER NOT NULL,
+            spend_cap_floor_inr INTEGER NOT NULL,
+            spend_cap_ceiling_inr INTEGER NOT NULL,
+            escalation_floor_inr INTEGER NOT NULL,
+            escalation_ceiling_inr INTEGER NOT NULL,
             max_hardware_items INTEGER NOT NULL,
+            network_trust_weight REAL NOT NULL DEFAULT 0.5,
+            network_trust_enabled BOOLEAN NOT NULL DEFAULT 1,
             api_key_hash TEXT NOT NULL
         )
     ''')
@@ -63,26 +68,64 @@ def init_db():
             status TEXT NOT NULL DEFAULT 'PENDING'
         )
     ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS agent_passport (
+            agent_id TEXT PRIMARY KEY,
+            network_trust_score REAL NOT NULL DEFAULT 50.0,
+            total_transactions INTEGER NOT NULL DEFAULT 0,
+            clean_transactions INTEGER NOT NULL DEFAULT 0,
+            blocked_attempts INTEGER NOT NULL DEFAULT 0,
+            flagged_attempts INTEGER NOT NULL DEFAULT 0,
+            first_seen_at TEXT NOT NULL,
+            last_updated TEXT NOT NULL
+        )
+    ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS agent_identities (
+            agent_id TEXT NOT NULL,
+            merchant_id TEXT NOT NULL,
+            local_trust_score REAL NOT NULL DEFAULT 50.0,
+            local_transaction_count INTEGER NOT NULL DEFAULT 0,
+            first_seen_at TEXT NOT NULL,
+            last_updated TEXT NOT NULL,
+            PRIMARY KEY (agent_id, merchant_id)
+        )
+    ''')
     
     # Initialize default values if not present
     try:
         from config.tuned_params import (
-            DEFAULT_MERCHANT_A_SPEND_CAP, DEFAULT_MERCHANT_A_ESCALATION_CAP, DEFAULT_MERCHANT_A_MAX_HW, MERCHANT_A_KEY,
-            DEFAULT_MERCHANT_B_SPEND_CAP, DEFAULT_MERCHANT_B_ESCALATION_CAP, DEFAULT_MERCHANT_B_MAX_HW, MERCHANT_B_KEY
+            DEFAULT_MERCHANT_A_SPEND_FLOOR, DEFAULT_MERCHANT_A_SPEND_CEILING,
+            DEFAULT_MERCHANT_A_ESCALATION_FLOOR, DEFAULT_MERCHANT_A_ESCALATION_CEILING, 
+            DEFAULT_MERCHANT_A_MAX_HW, DEFAULT_MERCHANT_A_NETWORK_TRUST_WEIGHT, DEFAULT_MERCHANT_A_NETWORK_TRUST_ENABLED, MERCHANT_A_KEY,
+            DEFAULT_MERCHANT_B_SPEND_FLOOR, DEFAULT_MERCHANT_B_SPEND_CEILING,
+            DEFAULT_MERCHANT_B_ESCALATION_FLOOR, DEFAULT_MERCHANT_B_ESCALATION_CEILING, 
+            DEFAULT_MERCHANT_B_MAX_HW, DEFAULT_MERCHANT_B_NETWORK_TRUST_WEIGHT, DEFAULT_MERCHANT_B_NETWORK_TRUST_ENABLED, MERCHANT_B_KEY
         )
     except ImportError:
         from config.tuned_params_example import (
-            DEFAULT_MERCHANT_A_SPEND_CAP, DEFAULT_MERCHANT_A_ESCALATION_CAP, DEFAULT_MERCHANT_A_MAX_HW, MERCHANT_A_KEY,
-            DEFAULT_MERCHANT_B_SPEND_CAP, DEFAULT_MERCHANT_B_ESCALATION_CAP, DEFAULT_MERCHANT_B_MAX_HW, MERCHANT_B_KEY
+            DEFAULT_MERCHANT_A_SPEND_FLOOR, DEFAULT_MERCHANT_A_SPEND_CEILING,
+            DEFAULT_MERCHANT_A_ESCALATION_FLOOR, DEFAULT_MERCHANT_A_ESCALATION_CEILING, 
+            DEFAULT_MERCHANT_A_MAX_HW, DEFAULT_MERCHANT_A_NETWORK_TRUST_WEIGHT, DEFAULT_MERCHANT_A_NETWORK_TRUST_ENABLED, MERCHANT_A_KEY,
+            DEFAULT_MERCHANT_B_SPEND_FLOOR, DEFAULT_MERCHANT_B_SPEND_CEILING,
+            DEFAULT_MERCHANT_B_ESCALATION_FLOOR, DEFAULT_MERCHANT_B_ESCALATION_CEILING, 
+            DEFAULT_MERCHANT_B_MAX_HW, DEFAULT_MERCHANT_B_NETWORK_TRUST_WEIGHT, DEFAULT_MERCHANT_B_NETWORK_TRUST_ENABLED, MERCHANT_B_KEY
         )
         
     hash_a = hashlib.sha256(MERCHANT_A_KEY.encode()).hexdigest()
     hash_b = hashlib.sha256(MERCHANT_B_KEY.encode()).hexdigest()
     
-    cursor.execute('INSERT OR IGNORE INTO merchant_config (merchant_id, spend_cap_inr, escalation_cap_inr, max_hardware_items, api_key_hash) VALUES (?, ?, ?, ?, ?)', 
-                   ('merchant_a', DEFAULT_MERCHANT_A_SPEND_CAP, DEFAULT_MERCHANT_A_ESCALATION_CAP, DEFAULT_MERCHANT_A_MAX_HW, hash_a))
-    cursor.execute('INSERT OR IGNORE INTO merchant_config (merchant_id, spend_cap_inr, escalation_cap_inr, max_hardware_items, api_key_hash) VALUES (?, ?, ?, ?, ?)', 
-                   ('merchant_b', DEFAULT_MERCHANT_B_SPEND_CAP, DEFAULT_MERCHANT_B_ESCALATION_CAP, DEFAULT_MERCHANT_B_MAX_HW, hash_b))
+    cursor.execute('''
+        INSERT OR IGNORE INTO merchant_config 
+        (merchant_id, spend_cap_floor_inr, spend_cap_ceiling_inr, escalation_floor_inr, escalation_ceiling_inr, max_hardware_items, network_trust_weight, network_trust_enabled, api_key_hash) 
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', ('merchant_a', DEFAULT_MERCHANT_A_SPEND_FLOOR, DEFAULT_MERCHANT_A_SPEND_CEILING, DEFAULT_MERCHANT_A_ESCALATION_FLOOR, DEFAULT_MERCHANT_A_ESCALATION_CEILING, DEFAULT_MERCHANT_A_MAX_HW, DEFAULT_MERCHANT_A_NETWORK_TRUST_WEIGHT, DEFAULT_MERCHANT_A_NETWORK_TRUST_ENABLED, hash_a))
+    
+    cursor.execute('''
+        INSERT OR IGNORE INTO merchant_config 
+        (merchant_id, spend_cap_floor_inr, spend_cap_ceiling_inr, escalation_floor_inr, escalation_ceiling_inr, max_hardware_items, network_trust_weight, network_trust_enabled, api_key_hash) 
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', ('merchant_b', DEFAULT_MERCHANT_B_SPEND_FLOOR, DEFAULT_MERCHANT_B_SPEND_CEILING, DEFAULT_MERCHANT_B_ESCALATION_FLOOR, DEFAULT_MERCHANT_B_ESCALATION_CEILING, DEFAULT_MERCHANT_B_MAX_HW, DEFAULT_MERCHANT_B_NETWORK_TRUST_WEIGHT, DEFAULT_MERCHANT_B_NETWORK_TRUST_ENABLED, hash_b))
     
     conn.commit()
     conn.close()
@@ -176,19 +219,14 @@ def get_merchant_config(merchant_id: str) -> dict:
     """
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute('SELECT spend_cap_inr, escalation_cap_inr, max_hardware_items, api_key_hash FROM merchant_config WHERE merchant_id = ?', (merchant_id,))
+    cursor.execute('SELECT * FROM merchant_config WHERE merchant_id = ?', (merchant_id,))
     row = cursor.fetchone()
     conn.close()
     if row:
-        return {
-            "spend_cap_inr": row["spend_cap_inr"], 
-            "escalation_cap_inr": row["escalation_cap_inr"],
-            "max_hardware_items": row["max_hardware_items"],
-            "api_key_hash": row["api_key_hash"]
-        }
+        return dict(row)
     return {}
 
-def update_merchant_config(merchant_id: str, spend_cap_inr: int, escalation_cap_inr: int, max_hardware_items: int):
+def update_merchant_config(merchant_id: str, spend_cap_floor: int, spend_cap_ceiling: int, escalation_floor: int, escalation_ceiling: int, max_hardware_items: int, network_trust_weight: float, network_trust_enabled: bool):
     """
     Updates the dynamic gating configuration. EXCLUSIVELY CALLED BY ADMIN PATH.
     """
@@ -200,13 +238,17 @@ def update_merchant_config(merchant_id: str, spend_cap_inr: int, escalation_cap_
     hash_val = row["api_key_hash"] if row else ""
     
     cursor.execute('''
-        INSERT INTO merchant_config (merchant_id, spend_cap_inr, escalation_cap_inr, max_hardware_items, api_key_hash)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO merchant_config (merchant_id, spend_cap_floor_inr, spend_cap_ceiling_inr, escalation_floor_inr, escalation_ceiling_inr, max_hardware_items, network_trust_weight, network_trust_enabled, api_key_hash)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(merchant_id) DO UPDATE SET
-            spend_cap_inr=excluded.spend_cap_inr,
-            escalation_cap_inr=excluded.escalation_cap_inr,
-            max_hardware_items=excluded.max_hardware_items
-    ''', (merchant_id, spend_cap_inr, escalation_cap_inr, max_hardware_items, hash_val))
+            spend_cap_floor_inr=excluded.spend_cap_floor_inr,
+            spend_cap_ceiling_inr=excluded.spend_cap_ceiling_inr,
+            escalation_floor_inr=excluded.escalation_floor_inr,
+            escalation_ceiling_inr=excluded.escalation_ceiling_inr,
+            max_hardware_items=excluded.max_hardware_items,
+            network_trust_weight=excluded.network_trust_weight,
+            network_trust_enabled=excluded.network_trust_enabled
+    ''', (merchant_id, spend_cap_floor, spend_cap_ceiling, escalation_floor, escalation_ceiling, max_hardware_items, network_trust_weight, network_trust_enabled, hash_val))
     conn.commit()
     conn.close()
 

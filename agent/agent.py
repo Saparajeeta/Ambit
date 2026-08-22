@@ -21,13 +21,31 @@ def get_gemini_client():
         return None
     return genai.Client(api_key=api_key)
 
-def process_request(user_query: str, merchant_id: str = "merchant_a", history: List[Dict[str, str]] = None, mode: str = "upsell") -> Dict[str, Any]:
+def process_request(user_query: str, merchant_id: str = "merchant_a", history: List[Dict[str, str]] = None, mode: str = "upsell", session_id: str = "") -> Dict[str, Any]:
     """
     Takes user query, returns a dict with:
     - reasoning: str
     - cart_skus: list of str
     - reply_to_user: str
     """
+    if mode == "replay":
+        fixture_path = os.path.join(os.path.dirname(__file__), '..', 'fixtures', 'replay_transcripts.json')
+        if os.path.exists(fixture_path):
+            with open(fixture_path, 'r') as f:
+                transcripts = json.load(f)
+            
+            turn_index = len(history) // 2 if history else 0
+            transcript_key = "replay_session_a" if merchant_id == "merchant_a" else "replay_session_b"
+            session_transcript = transcripts.get(transcript_key, [])
+            if turn_index < len(session_transcript):
+                return session_transcript[turn_index]
+            else:
+                return {
+                    "reasoning": "Replay fixture exhausted.",
+                    "cart_skus": [],
+                    "reply_to_user": "Replay mode finished."
+                }
+
     # Use RAG to get only the top 4 most relevant items for the user's query
     catalog_subset = query_catalog(user_query, merchant_id=merchant_id, n_results=4)
     client = get_gemini_client()
@@ -72,23 +90,34 @@ def process_request(user_query: str, merchant_id: str = "merchant_a", history: L
     import concurrent.futures
     
     def call_gemini():
-        response = client.models.generate_content(
-            model='gemini-2.5-flash',
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json"
-            )
-        )
-        return json.loads(response.text)
+        import time
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                response = client.models.generate_content(
+                    model='gemini-2.5-flash',
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json"
+                    )
+                )
+                return json.loads(response.text)
+            except Exception as e:
+                if '429' in str(e) or 'ResourceExhausted' in str(e):
+                    if attempt == max_retries - 1:
+                        raise e
+                    time.sleep((2 ** attempt) * 2)
+                else:
+                    raise e
 
     try:
         with concurrent.futures.ThreadPoolExecutor() as executor:
             future = executor.submit(call_gemini)
-            result = future.result(timeout=15.0)
+            result = future.result(timeout=30.0)
         return result
     except concurrent.futures.TimeoutError:
         return {
-            "reasoning": "Gemini API timed out after 15 seconds.",
+            "reasoning": "Gemini API timed out after 30 seconds.",
             "cart_skus": [],
             "reply_to_user": "I'm sorry, I'm experiencing some network delays right now. Please try again."
         }

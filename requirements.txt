@@ -10,3 +10,5 @@ sentence-transformers==3.0.1
 altair==5.3.0
 pandas==2.2.2
 requests==2.32.3
+mcp
+pytest==8.2.2

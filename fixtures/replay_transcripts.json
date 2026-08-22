@@ -1,0 +1,28 @@
+{
+    "replay_session_a": [
+        {
+            "reasoning": "The user is asking for a POS device. I will recommend the Smart POS.",
+            "cart_skus": [
+                "rzp_pos_smart"
+            ],
+            "reply_to_user": "I have added the Razorpay Smart POS device to your cart. Is there anything else you need?"
+        },
+        {
+            "reasoning": "The user wants a payroll subscription. I will add Payroll Pro to the cart along with the previous POS.",
+            "cart_skus": [
+                "rzp_pos_smart",
+                "rzpx_payroll_pro"
+            ],
+            "reply_to_user": "I have added RazorpayX Payroll Pro to your cart as well. Let's proceed to checkout."
+        }
+    ],
+    "replay_session_b": [
+        {
+            "reasoning": "The user wants API load testing. I will recommend the API load testing service.",
+            "cart_skus": [
+                "rzp_api_load_testing"
+            ],
+            "reply_to_user": "I've added the API Load Testing & Optimization Service to your cart. Processing your order now."
+        }
+    ]
+}

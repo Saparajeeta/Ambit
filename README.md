@@ -33,7 +33,15 @@ It embodies a core principle for AI in fintech: **AI proposes, Code disposes.** 
    ```bash
    uvicorn main:app --reload
    ```
-   The API will automatically redirect to the interactive Swagger UI at `http://localhost:8000/docs`.
+   The AI Buyer automatically hits the API across both merchants to simulate the workflow.
+
+### Deterministic Replay Mode (For Live Demos)
+To guarantee a reliable, quota-independent demo for judging (bypassing live Gemini API limits), a fully deterministic replay mode is included. This mode feeds a pre-captured JSON transcript (`fixtures/replay_transcripts.json`) through the exact same gating, trust-ledger, and audit pipeline.
+Run:
+```bash
+python demo_replay_mode.py
+```
+Live mode remains fully available for anyone wanting to test the LLM natively.
 
 4. **Run the Audit Dashboard:**
    In a separate terminal (with the virtual environment active), run:
@@ -44,12 +52,19 @@ It embodies a core principle for AI in fintech: **AI proposes, Code disposes.** 
 
 ## How to Test
 
+### 1. REST API & Dashboard
 1. Open `http://localhost:8000/docs` and try the `/chat` endpoint.
 2. **Success Case:** Send a query like: *"I want to buy a Smart POS device and a Soundbox for my store."* (Under ₹50,000 limit).
-   - Expected: Agent recommends the items, Gating approves it, Razorpay creates an order.
-3. **Rejection Case:** Send a query like: *"I want to buy a Smart POS, the Subscriptions Engine, and Payroll Pro."* (Over the ₹50,000 spend cap).
-   - Expected: Agent builds the cart. Gating layer intercepts and **blocks** the transaction. Razorpay is not called.
-4. Open the Streamlit dashboard to see the audit trail of both attempts, clearly showing why the agent was blocked by the code layer.
+3. **Rejection Case:** Send a query like: *"I want to buy a Smart POS, the Subscriptions Engine, and Payroll Pro."* (Over the escalation cap).
+
+### 2. MCP Server (Reference Implementation)
+Ambit exposes a working reference implementation of MCP-protocol compatibility. It explicitly covers 2 of Razorpay's own 35+ tool categories as a proof of concept, rather than full parity. Any MCP-compatible orchestrator (like Claude Desktop) can connect to it.
+1. Run the server locally:
+   ```bash
+   python mcp_server.py
+   ```
+2. The server exposes two tools: `search_catalog` and `submit_cart`.
+3. Configure your external agent to connect to this local server, and it will be able to autonomously retrieve the catalog and build carts securely bounded by the Ambit Python logic.
 
 ## Compliance & Data Handling
 
@@ -66,7 +81,20 @@ Ambit's gating layer is a complementary, application-level safety layer. It deci
 
 While UPI Reserve Pay governs the consent-based, pre-authorized payment execution itself, Ambit governs the agent's boundaries *before* execution. In a production deployment, Ambit's approved carts would settle directly through Reserve Pay's pre-authorization rather than a manually-clicked Payment Link. 
 
-*Note: This project uses Payment Links in test mode as the closest available simulation of that settlement step, since direct UPI Reserve Pay rail integration requires production-level NPCI access not available in a hackathon test environment.*
+## Agent Passport vs. NPCI's Unified Agent Protocol (UAP)
+
+NPCI has publicly discussed the need for a **"central registry to register, verify, and authenticate genuine AI agents."** Ambit builds exactly this. Our **Agent Passport** is a two-layer trust model:
+1. **Network-level identity:** An agent's baseline reputation, portable across every merchant using Ambit (the "central registry").
+2. **Merchant-local override:** Each merchant sets their own floor/ceiling caps and weights the network score however they prefer.
+
+This provides demonstrable, portable trust. An agent can build a clean history at Merchant A, resulting in a higher trust score, and immediately benefit from higher automatic spend caps during its first-ever interaction with Merchant B.
+
+## Known Limitations & Production Roadmap
+
+This project is a hackathon prototype designed to prove the architectural viability of application-level trust and gating. In a production environment, the following upgrades would be prioritized:
+- **Database Concurrency:** The current SQLite implementation (even with WAL mode enabled) would be replaced with PostgreSQL to handle true multi-tenant concurrency.
+- **Authentication:** Admin authentication uses static tokens. This would move to proper OAuth/JWT with role-based access control (RBAC).
+- **Payment Execution:** The current use of Payment Links is a test-mode simulation. Production would integrate directly with NPCI rails via the Razorpay Reserve Pay API for seamless agent-to-agent settlement.
 
 ## Intellectual Property & Licensing
 

@@ -46,6 +46,8 @@ def run_metrics(batches=5, per_batch=3):
         u_att = 0
         
         for i in range(per_batch):
+            import time
+            time.sleep(15)
             opener = openers[i % len(openers)]
             b = simulate_conversation("baseline", opener)
             b_rev += b["value"]

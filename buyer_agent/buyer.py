@@ -4,6 +4,7 @@
 import os
 import requests
 import json
+import time
 from google import genai
 from google.genai import types
 
@@ -14,9 +15,10 @@ def get_gemini_client():
     return genai.Client(api_key=api_key)
 
 class AIBuyer:
-    def __init__(self, session_id: str, merchant_id: str, budget_inr: int, goal_description: str):
+    def __init__(self, session_id: str, merchant_id: str, budget_inr: int, goal_description: str, agent_id: str = ""):
         self.session_id = session_id
         self.merchant_id = merchant_id
+        self.agent_id = agent_id
         self.budget_inr = budget_inr
         self.goal_description = goal_description
         self.client = get_gemini_client()
@@ -35,6 +37,7 @@ class AIBuyer:
                 "session_id": self.session_id,
                 "merchant_id": self.merchant_id,
                 "actor_type": "ai_buyer",
+                "agent_id": self.agent_id,
                 "query": query
             }
         )
@@ -67,6 +70,9 @@ class AIBuyer:
         initial_message = "Hello, I am looking to procure some items."
         
         for turn in range(max_turns):
+            # Pause to respect Gemini Free Tier limits (15 RPM)
+            time.sleep(15)
+            
             # Call Ambit
             ambit_response = self._call_ambit_chat(initial_message)
             
@@ -79,10 +85,22 @@ class AIBuyer:
             history_str = "\n".join([f"{msg['role']}: {msg['content']}" for msg in self.conversation_history])
             prompt = f"{system_instruction}\n\nConversation History:\n{history_str}\n\nWhat is your next message to the seller? (Return only the message string)"
             
-            reply = self.client.models.generate_content(
-                model='gemini-2.5-flash',
-                contents=prompt
-            )
+            max_retries = 3
+            for attempt in range(max_retries):
+                try:
+                    reply = self.client.models.generate_content(
+                        model='gemini-2.5-flash',
+                        contents=prompt
+                    )
+                    break
+                except Exception as e:
+                    if '429' in str(e) or 'ResourceExhausted' in str(e):
+                        if attempt == max_retries - 1:
+                            raise e
+                        print(f"[AI Buyer] Rate limited (429). Retrying in {(2 ** attempt) * 2}s...")
+                        time.sleep((2 ** attempt) * 2)
+                    else:
+                        raise e
             
             initial_message = reply.text.strip()
             

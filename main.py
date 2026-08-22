@@ -24,8 +24,9 @@ from payments.razorpay_client import create_payment_link
 from audit.logger import (
     log_event, log_chat_message, get_chat_history, update_merchant_config,
     check_idempotency, verify_audit_integrity, purge_customer_pii, get_merchant_config,
-    create_pending_approval, update_pending_approval, get_pending_approvals
+    create_pending_approval, update_pending_approval, get_pending_approvals, sanitize_for_log
 )
+from trust.ledger import update_trust_ledger
 from seed_demo import seed_data, DB_PATH
 from agent.agent import load_catalog
 
@@ -46,7 +47,8 @@ app.add_middleware(
 async def global_exception_handler(request: Request, exc: Exception):
     code = getattr(exc, "status_code", 500)
     msg = getattr(exc, "detail", str(exc))
-    return JSONResponse(status_code=code, content={"error": True, "code": str(code), "message": msg})
+    sanitized_msg = sanitize_for_log(msg)
+    return JSONResponse(status_code=code, content={"error": True, "code": str(code), "message": sanitized_msg})
 
 @app.on_event("startup")
 def startup_event():
@@ -73,16 +75,28 @@ def startup_event():
 
 # 2 & 3. Rate Limiting State
 chat_rate_limits = {}
+chat_ip_limits = {}
 admin_rate_limits = {}
 
-def check_chat_rate_limit(session_id: str):
+def check_chat_rate_limit(request: Request, session_id: str):
     now = time.time()
+    
+    # Session limit
     history = chat_rate_limits.get(session_id, [])
-    history = [t for t in history if now - t < 60]
-    if len(history) >= 10:
-        raise HTTPException(status_code=429, detail="Chat rate limit exceeded. Please wait.")
+    history = [t for t in history if now - t < 300]
+    if len(history) >= 30:
+        raise HTTPException(status_code=429, detail="Chat rate limit exceeded for this session (max 30 per 5 min). Please wait.")
     history.append(now)
     chat_rate_limits[session_id] = history
+    
+    # IP limit
+    ip = request.client.host
+    ip_history = chat_ip_limits.get(ip, [])
+    ip_history = [t for t in ip_history if now - t < 300]
+    if len(ip_history) >= 100:
+        raise HTTPException(status_code=429, detail="Global chat rate limit exceeded (max 100 per 5 min). Please wait.")
+    ip_history.append(now)
+    chat_ip_limits[ip] = ip_history
 
 def check_admin_rate_limit(ip: str):
     now = time.time()
@@ -98,13 +112,18 @@ class ChatRequest(BaseModel):
     session_id: str = "default_session"
     merchant_id: str = "merchant_a"
     actor_type: str = "human"
+    agent_id: str = ""
     mode: str = "upsell"
 
 class AdminConfigRequest(BaseModel):
     merchant_id: str
-    spend_cap_inr: int
-    escalation_cap_inr: int
+    spend_cap_floor_inr: int
+    spend_cap_ceiling_inr: int
+    escalation_floor_inr: int
+    escalation_ceiling_inr: int
     max_hardware_items: int
+    network_trust_weight: float
+    network_trust_enabled: bool
 
 class ChatResponse(BaseModel):
     agent_reply: str
@@ -121,12 +140,13 @@ async def root():
     return RedirectResponse(url="/docs")
 
 @app.post("/chat", response_model=ChatResponse)
-async def chat_endpoint(req: ChatRequest, x_merchant_key: str = Header(None)):
-    check_chat_rate_limit(req.session_id)
+async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str = Header(None)):
+    check_chat_rate_limit(request, req.session_id)
     
     session_id = req.session_id
     merchant_id = req.merchant_id
     actor_type = req.actor_type
+    agent_id = req.agent_id
     mode = req.mode
     
     # 0. Caller Authentication (Tenant Isolation)
@@ -156,7 +176,7 @@ async def chat_endpoint(req: ChatRequest, x_merchant_key: str = Header(None)):
     past_history = history[:-1] if len(history) > 0 else []
     
     # 1. Agent Action
-    agent_result = process_request(req.query, merchant_id=merchant_id, history=past_history, mode=mode)
+    agent_result = process_request(req.query, merchant_id=merchant_id, history=past_history, mode=mode, session_id=session_id)
     
     log_event(
         session_id=session_id,
@@ -207,9 +227,14 @@ async def chat_endpoint(req: ChatRequest, x_merchant_key: str = Header(None)):
     cart_items = get_items_from_skus(cart_skus)
     
     # 2. Gating Check (3-State Workflow)
-    gating_state, gating_reason = check_cart_limits(cart_items, merchant_id=merchant_id, session_id=session_id)
+    gating_state, gating_reason = check_cart_limits(cart_items, merchant_id=merchant_id, session_id=session_id, agent_id=agent_id)
     
     gating_passed = (gating_state == "APPROVED")
+    
+    # Trust Ledger Update
+    if agent_id:
+        outcome = "CLEAN" if gating_state == "APPROVED" else "FLAGGED" if gating_state == "PENDING_APPROVAL" else "BLOCKED"
+        update_trust_ledger(agent_id, merchant_id, outcome)
     
     log_event(
         session_id=session_id,
@@ -320,7 +345,7 @@ def verify_admin(x_admin_token: str):
 async def update_config(req: AdminConfigRequest, request: Request, x_admin_token: Optional[str] = Header(None)):
     check_admin_rate_limit(request.client.host)
     verify_admin(x_admin_token)
-    update_merchant_config(req.merchant_id, req.spend_cap_inr, req.escalation_cap_inr, req.max_hardware_items)
+    update_merchant_config(req.merchant_id, req.spend_cap_floor_inr, req.spend_cap_ceiling_inr, req.escalation_floor_inr, req.escalation_ceiling_inr, req.max_hardware_items, req.network_trust_weight, req.network_trust_enabled)
     return {"status": "success", "message": f"Updated config for {req.merchant_id}"}
 
 @app.get("/admin/pending-approvals")

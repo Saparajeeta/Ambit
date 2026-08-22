@@ -23,6 +23,13 @@ st.markdown("""
         color: #0B1F3A !important;
         font-weight: 600 !important;
     }
+    
+    /* Fix Sidebar text visibility in dark mode */
+    [data-testid="stSidebar"] h1, 
+    [data-testid="stSidebar"] h2, 
+    [data-testid="stSidebar"] h3 {
+        color: #FFFFFF !important;
+    }
 
     /* Cards */
     .audit-card {
@@ -74,7 +81,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-DB_PATH = os.path.join(os.path.dirname(__file__), '..', 'audit_logs.db')
+DB_PATH = os.path.join(os.path.dirname(__file__), '..', 'audit_logs_v2.db')
 
 def get_logs(merchant_id: str):
     if not os.path.exists(DB_PATH):
@@ -84,13 +91,31 @@ def get_logs(merchant_id: str):
     conn.close()
     return df
 
-# --- SIDEBAR: Merchant Config & Chat ---
 with st.sidebar:
-    st.image("https://razorpay.com/assets/razorpay-logo.svg", width=150)
+    st.image("https://razorpay.com/assets/razorpay-logo-white.svg", width=150)
+    st.title("Navigation")
+    
+    view_mode = st.radio("View", ["Transactions & Guardrails", "Agent Passport (Trust Ledger)"])
+    
+    st.divider()
+    
     st.title("Settings")
     
     selected_merchant = st.selectbox("Active Merchant", ["merchant_a", "merchant_b"], help="Switch merchants to see dynamic routing and constraints.")
     
+    if st.button("Reset All Demo Data", type="primary", help="Clear all database logs and trust scores to start a fresh demo."):
+        conn = sqlite3.connect(DB_PATH)
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM logs")
+        cursor.execute("DELETE FROM agent_passport")
+        cursor.execute("DELETE FROM agent_identities")
+        cursor.execute("DELETE FROM pending_approvals")
+        cursor.execute("DELETE FROM chat_history")
+        conn.commit()
+        conn.close()
+        st.session_state.chat_history = []
+        st.rerun()
+        
     st.divider()
     st.title("Filters")
     actor_filter = st.radio("View Actor Type", ["All", "Human", "AI Buyer"], help="Toggle between human interactions and the autonomous AI buyer demo.")
@@ -146,123 +171,169 @@ if len(st.session_state.chat_history) > 0 and st.session_state.chat_history[-1][
 # --- MAIN DASHBOARD ---
 st.info("**What is this?** Ambit is a bounded agentic checkout system. The AI agent acts as a B2B sales assistant but cannot execute orders. Every cart is intercepted and evaluated by a strict Python gating layer enforcing immutable business rules (e.g., spend caps). This dashboard audits those decisions.")
 
-# --- PENDING APPROVALS PANEL ---
-st.title("Pending Approvals")
-st.markdown("Carts that exceeded auto-approve limits but are within escalation caps. Needs Manager Sign-off (UPI Circle Delegation).")
-
-api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
-admin_headers = {"x-admin-token": "super_secret_admin_token_123"}
-
-try:
-    pend_res = requests.get(f"{api_base}/admin/pending-approvals", headers=admin_headers, params={"merchant_id": selected_merchant})
-    if pend_res.status_code == 200:
-        approvals = pend_res.json().get("approvals", [])
-        if not approvals:
-            st.write("No pending approvals at this time.")
-        else:
-            for apprv in approvals:
-                with st.container():
-                    st.markdown(f"**Approval ID:** `{apprv['approval_id']}` | **Amount:** ₹{apprv['amount']} | **Session:** `{apprv['session_id']}`")
-                    col_a, col_b, col_c = st.columns([1, 1, 8])
-                    with col_a:
-                        if st.button("Approve", key=f"app_{apprv['approval_id']}"):
-                            requests.post(f"{api_base}/admin/approve/{apprv['approval_id']}", headers=admin_headers)
-                            st.rerun()
-                    with col_b:
-                        if st.button("Reject", key=f"rej_{apprv['approval_id']}"):
-                            requests.post(f"{api_base}/admin/reject/{apprv['approval_id']}", headers=admin_headers)
-                            st.rerun()
-                    st.divider()
-except Exception as e:
-    st.error("Could not fetch pending approvals.")
-
-st.title("Transactions & Guardrails")
-st.markdown(f"**Merchant ID:** `{selected_merchant}`")
-
-df = get_logs(selected_merchant)
-
-if actor_filter == "Human":
-    df = df[df['actor_type'] == 'human']
-elif actor_filter == "AI Buyer":
-    df = df[df['actor_type'] == 'ai_buyer']
-
-if df.empty:
-    st.info(f"No audit logs found for {selected_merchant}. Start chatting to generate data!")
-else:
-    # --- ANALYTICS ---
-    df['timestamp'] = pd.to_datetime(df['timestamp'])
+if view_mode == "Agent Passport (Trust Ledger)":
+    st.title("Agent Passport (UAP Simulation)")
+    st.markdown("This view demonstrates a central registry for AI agents, allowing portable trust across multiple merchants.")
     
-    col1, col2, col3 = st.columns([1, 1, 1])
+    conn = sqlite3.connect(DB_PATH)
+    passports = pd.read_sql_query("SELECT * FROM agent_passport", conn)
+    identities = pd.read_sql_query("SELECT * FROM agent_identities", conn)
+    configs = pd.read_sql_query("SELECT merchant_id, network_trust_weight, network_trust_enabled FROM merchant_config", conn)
+    conn.close()
     
-    with col1:
-        st.subheader("Transaction Volume", help="Timeline of all events in the system.")
-        vol_chart = alt.Chart(df).mark_line(point=True, color="#2B6FF0").encode(
-            x=alt.X('timestamp:T', title='Time'),
-            y=alt.Y('count():Q', title='Events')
-        ).properties(height=250)
-        st.altair_chart(vol_chart, width="stretch")
+    if passports.empty:
+        st.write("No agents registered in the passport ledger yet.")
+    else:
+        st.subheader("Global Network Reputation")
+        st.dataframe(passports, hide_index=True)
         
-    with col2:
-        st.subheader("Gating Status", help="Green = Approved by code. Red = Blocked by code limits.")
-        gating_df = df[df['event_type'] == 'GATING_CHECK']
-        if not gating_df.empty:
-            donut = alt.Chart(gating_df).mark_arc(innerRadius=50).encode(
-                theta=alt.Theta(field="status", aggregate="count"),
-                color=alt.Color(field="status", scale=alt.Scale(domain=['APPROVED', 'PENDING_APPROVAL', 'BLOCKED'], range=['#16A34A', '#F59E0B', '#DC2626'])),
-                tooltip=['status', 'count()']
-            ).properties(height=250)
-            st.altair_chart(donut, width="stretch")
-        else:
-            st.write("No gating checks yet.")
+        st.divider()
+        st.subheader("Merchant-Local Identities")
+        
+        # Join with configs to show the weights
+        if not identities.empty:
+            merged = pd.merge(identities, configs, on="merchant_id", how="left")
+            st.dataframe(merged, hide_index=True)
             
-    with col3:
-        st.subheader("Block Reasons", help="Why did the code override the LLM's decision?")
-        blocked_df = df[(df['event_type'] == 'GATING_CHECK') & (df['status'] == 'BLOCKED')]
-        if not blocked_df.empty:
-            bar = alt.Chart(blocked_df).mark_bar(color="#DC2626").encode(
-                x=alt.X('count():Q', title='Count'),
-                y=alt.Y('reason:N', title='', sort='-x', axis=alt.Axis(labelLimit=150)),
-                tooltip=['reason', 'count()']
-            ).properties(height=250)
-            st.altair_chart(bar, width="stretch")
+            st.markdown("### How Effective Trust works:")
+            st.code("Effective Score = (Network Score * Network Weight) + (Local Score * (1 - Network Weight))")
         else:
-            st.write("No blocks yet.")
-
-    st.divider()
+            st.write("No local identities yet.")
+            
+else:
+    # --- PENDING APPROVALS PANEL ---
+    st.title("Pending Approvals")
+    st.markdown("Carts that exceeded auto-approve limits but are within escalation caps. Needs Manager Sign-off (UPI Circle Delegation).")
     
-    # --- AUDIT FEED ---
-    st.subheader("Audit Feed")
+    api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
+    admin_headers = {"x-admin-token": "super_secret_admin_token_123"}
     
-    for _, row in df.iterrows():
-        status = row['status']
-        event_type = row['event_type']
+    try:
+        pend_res = requests.get(f"{api_base}/admin/pending-approvals", headers=admin_headers, params={"merchant_id": selected_merchant})
+        if pend_res.status_code == 200:
+            approvals = pend_res.json().get("approvals", [])
+            if not approvals:
+                st.write("No pending approvals at this time.")
+            else:
+                for apprv in approvals:
+                    with st.container():
+                        st.markdown(f"**Approval ID:** `{apprv['approval_id']}` | **Amount:** ₹{apprv['amount']} | **Session:** `{apprv['session_id']}`")
+                        col_a, col_b, col_c = st.columns([1, 1, 8])
+                        with col_a:
+                            if st.button("Approve", key=f"app_{apprv['approval_id']}"):
+                                requests.post(f"{api_base}/admin/approve/{apprv['approval_id']}", headers=admin_headers)
+                                st.rerun()
+                        with col_b:
+                            if st.button("Reject", key=f"rej_{apprv['approval_id']}"):
+                                requests.post(f"{api_base}/admin/reject/{apprv['approval_id']}", headers=admin_headers)
+                                st.rerun()
+                        st.divider()
+    except Exception as e:
+        st.error("Could not fetch pending approvals.")
+    
+    st.title("Transactions & Guardrails")
+    st.markdown(f"**Merchant ID:** `{selected_merchant}`")
+    
+    df = get_logs(selected_merchant)
+    
+    if actor_filter == "Human":
+        df = df[df['actor_type'] == 'human']
+    elif actor_filter == "AI Buyer":
+        df = df[df['actor_type'] == 'ai_buyer']
+    
+    if df.empty:
+        st.info(f"No audit logs found for {selected_merchant}. Start chatting to generate data!")
+    else:
+        # --- ANALYTICS ---
+        df['timestamp'] = pd.to_datetime(df['timestamp'])
         
-        css_class = "audit-card"
-        if status in ["APPROVED", "SUCCESS"]: css_class += " approved"
-        elif status in ["BLOCKED", "FAILED"]: css_class += " blocked"
-        elif status == "PENDING_APPROVAL": css_class += " pending"
+        col1, col2, col3 = st.columns([1, 1, 1])
         
-        # Build card HTML
-        details_html = ""
-        if event_type == "PAYMENT_ATTEMPT" and status == "SUCCESS":
-            details = json.loads(row['details'])
-            payment_link = details.get('payment_link', {}).get('short_url', '')
-            if payment_link:
-                details_html = f"<br><a href='{payment_link}' target='_blank' class='payment-btn'>Pay Now</a>"
+        with col1:
+            st.subheader("Transaction Volume", help="Timeline of all events in the system.")
+            vol_chart = alt.Chart(df).mark_line(point=True, color="#2B6FF0").encode(
+                x=alt.X('timestamp:T', title='Time'),
+                y=alt.Y('count():Q', title='Events')
+            ).properties(height=250)
+            st.altair_chart(vol_chart, width="stretch")
+            
+        with col2:
+            st.subheader("Gating Status", help="Green = Approved by code. Red = Blocked by code limits.")
+            gating_df = df[df['event_type'] == 'GATING_CHECK']
+            if not gating_df.empty:
+                donut = alt.Chart(gating_df).mark_arc(innerRadius=50).encode(
+                    theta=alt.Theta(field="status", aggregate="count"),
+                    color=alt.Color(field="status", scale=alt.Scale(domain=['APPROVED', 'PENDING_APPROVAL', 'BLOCKED'], range=['#16A34A', '#F59E0B', '#DC2626'])),
+                    tooltip=['status', 'count()']
+                ).properties(height=250)
+                st.altair_chart(donut, width="stretch")
+            else:
+                st.write("No gating checks yet.")
                 
-        # Determine Icon
-        icon = "💳"
-        if event_type == 'AGENT_ACTION': icon = "🤖"
-        elif event_type == 'GATING_CHECK': icon = "🛡️"
+        with col3:
+            st.subheader("Block Reasons", help="Why did the code override the LLM's decision?")
+            blocked_df = df[(df['event_type'] == 'GATING_CHECK') & (df['status'] == 'BLOCKED')]
+            if not blocked_df.empty:
+                bar = alt.Chart(blocked_df).mark_bar(color="#DC2626").encode(
+                    x=alt.X('count():Q', title='Count'),
+                    y=alt.Y('reason:N', title='', sort='-x', axis=alt.Axis(labelLimit=150)),
+                    tooltip=['reason', 'count()']
+                ).properties(height=250)
+                st.altair_chart(bar, width="stretch")
+            else:
+                st.write("No blocks yet.")
+    
+        st.divider()
         
-        st.markdown(f"""
-        <div class="{css_class}">
-            <strong style="color: #0B1F3A;">{icon} {event_type}</strong> 
-            <span style="color: #64748B; font-size: 0.9em;">| {row['timestamp'].strftime('%Y-%m-%d %H:%M:%S')}</span>
-            <span style="float:right; font-size:1.2em;" title="Actor Type">{"👤" if row['actor_type'] == 'human' else "🤖 (AI Buyer)"}</span>
-            <br>
-            <span style="font-weight: 500;">Status:</span> {status}<br>
-            <span style="font-weight: 500;">Reason:</span> {row['reason']}
-            {details_html}
-        </div>
-        """, unsafe_allow_html=True)
+        # --- AUDIT FEED ---
+        st.subheader("Audit Feed")
+        
+        webhook_events = df[df['event_type'] == 'WEBHOOK_EVENT']
+        
+        for _, row in df.iterrows():
+            status = row['status']
+            event_type = row['event_type']
+            
+            css_class = "audit-card"
+            if status in ["APPROVED", "SUCCESS"]: css_class += " approved"
+            elif status in ["BLOCKED", "FAILED"]: css_class += " blocked"
+            elif status == "PENDING_APPROVAL": css_class += " pending"
+            
+            # Build card HTML
+            details_html = ""
+            if event_type == "PAYMENT_ATTEMPT" and status == "SUCCESS":
+                details = json.loads(row['details'])
+                receipt_id = details.get('receipt_id', '')
+                payment_link = details.get('payment_link', {}).get('short_url', '')
+                
+                payment_status = "Pending ⏳"
+                if receipt_id:
+                    webhook_rows = webhook_events[webhook_events['details'].str.contains(receipt_id, na=False)]
+                    if not webhook_rows.empty:
+                        latest_status = webhook_rows.iloc[0]['status']
+                        if latest_status == "SUCCESS":
+                            payment_status = "Paid ✅"
+                        elif latest_status == "FAILED":
+                            payment_status = "Failed ❌"
+                
+                if payment_status == "Pending ⏳" and payment_link:
+                    details_html = f"<br><span style='font-weight: 500;'>Payment:</span> {payment_status} <a href='{payment_link}' target='_blank' class='payment-btn' style='margin-left: 10px;'>Pay Now</a>"
+                else:
+                    details_html = f"<br><span style='font-weight: 500;'>Payment:</span> {payment_status}"
+                    
+            # Determine Icon
+            icon = "💳"
+            if event_type == 'AGENT_ACTION': icon = "🤖"
+            elif event_type == 'GATING_CHECK': icon = "🛡️"
+            
+            st.markdown(f"""
+            <div class="{css_class}">
+                <strong style="color: #0B1F3A;">{icon} {event_type}</strong> 
+                <span style="color: #64748B; font-size: 0.9em;">| {row['timestamp'].strftime('%Y-%m-%d %H:%M:%S')}</span>
+                <span style="float:right; font-size:1.2em;" title="Actor Type">{"👤" if row['actor_type'] == 'human' else "🤖 (AI Buyer)"}</span>
+                <br>
+                <span style="font-weight: 500;">Status:</span> {status}<br>
+                <span style="font-weight: 500;">Reason:</span> {row['reason']}
+                {details_html}
+            </div>
+            """, unsafe_allow_html=True)

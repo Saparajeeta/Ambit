@@ -3,8 +3,9 @@
 
 from typing import List, Dict, Tuple
 from audit.logger import get_merchant_config, get_transaction_velocity, get_historical_average_amount
+from trust.ledger import get_effective_trust_score
 
-def check_cart_limits(cart_items: List[Dict], merchant_id: str = "merchant_a", session_id: str = "") -> Tuple[str, str]:
+def check_cart_limits(cart_items: List[Dict], merchant_id: str = "merchant_a", session_id: str = "", agent_id: str = "") -> Tuple[str, str]:
     """
     Checks a cart against dynamic business limits from the database for the given merchant.
     Returns (status, "Reason...") where status is 'APPROVED', 'PENDING_APPROVAL', or 'BLOCKED'.
@@ -19,14 +20,27 @@ def check_cart_limits(cart_items: List[Dict], merchant_id: str = "merchant_a", s
     if not config:
         return "BLOCKED", f"Configuration not found for merchant {merchant_id}. Failsafe: Blocked."
         
-    spend_cap_inr = config.get("spend_cap_inr", 0)
-    escalation_cap_inr = config.get("escalation_cap_inr", 0)
+    spend_cap_floor = config.get("spend_cap_floor_inr", 0)
+    spend_cap_ceiling = config.get("spend_cap_ceiling_inr", 0)
+    escalation_floor = config.get("escalation_floor_inr", 0)
+    escalation_ceiling = config.get("escalation_ceiling_inr", 0)
     max_hardware_items = config.get("max_hardware_items", 0)
+
+    # Calculate effective caps based on trust score
+    trust_score = get_effective_trust_score(agent_id, merchant_id) if agent_id else 50.0
+    scale_factor = trust_score / 100.0
+    
+    spend_cap_inr = int(spend_cap_floor + (spend_cap_ceiling - spend_cap_floor) * scale_factor)
+    escalation_cap_inr = int(escalation_floor + (escalation_ceiling - escalation_floor) * scale_factor)
 
     # 1. Fraud Signal: Velocity Check
     velocity = get_transaction_velocity(session_id)
     if velocity > 3:
         return "BLOCKED", f"High transaction velocity detected ({velocity} attempts in 60s). Failsafe: Blocked."
+
+    # 1.5 Defensive Check: Max Items
+    if len(cart_items) > 50:
+        return "BLOCKED", f"Cart contains {len(cart_items)} items, exceeding the defensive limit of 50."
 
     # 2. Basic Category Limits
     hardware_count = sum(1 for item in cart_items if item.get("category") == "hardware")
