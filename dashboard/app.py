@@ -88,11 +88,11 @@ with st.sidebar:
     st.image("https://razorpay.com/assets/razorpay-logo.svg", width=150)
     st.title("Settings")
     
-    selected_merchant = st.selectbox("Active Merchant", ["merchant_a", "merchant_b"])
+    selected_merchant = st.selectbox("Active Merchant", ["merchant_a", "merchant_b"], help="Switch merchants to see dynamic routing and constraints.")
     
     st.divider()
     st.title("Filters")
-    actor_filter = st.radio("View Actor Type", ["All", "Human", "AI Buyer"])
+    actor_filter = st.radio("View Actor Type", ["All", "Human", "AI Buyer"], help="Toggle between human interactions and the autonomous AI buyer demo.")
     
     # Reset session if merchant changes
     if "current_merchant" not in st.session_state or st.session_state.current_merchant != selected_merchant:
@@ -140,6 +140,8 @@ if len(st.session_state.chat_history) > 0 and st.session_state.chat_history[-1][
                 st.error("Could not connect to FastAPI backend.")
 
 # --- MAIN DASHBOARD ---
+st.info("**What is this?** Ambit is a bounded agentic checkout system. The AI agent acts as a B2B sales assistant but cannot execute orders. Every cart is intercepted and evaluated by a strict Python gating layer enforcing immutable business rules (e.g., spend caps). This dashboard audits those decisions.")
+
 st.title("Transactions & Guardrails")
 st.markdown(f"**Merchant ID:** `{selected_merchant}`")
 
@@ -159,15 +161,15 @@ else:
     col1, col2, col3 = st.columns([1, 1, 1])
     
     with col1:
-        st.subheader("Transaction Volume")
+        st.subheader("Transaction Volume", help="Timeline of all events in the system.")
         vol_chart = alt.Chart(df).mark_line(point=True, color="#2B6FF0").encode(
             x=alt.X('timestamp:T', title='Time'),
             y=alt.Y('count():Q', title='Events')
         ).properties(height=250)
-        st.altair_chart(vol_chart, use_container_width=True)
+        st.altair_chart(vol_chart, width="stretch")
         
     with col2:
-        st.subheader("Gating Status")
+        st.subheader("Gating Status", help="Green = Approved by code. Red = Blocked by code limits.")
         gating_df = df[df['event_type'] == 'GATING_CHECK']
         if not gating_df.empty:
             donut = alt.Chart(gating_df).mark_arc(innerRadius=50).encode(
@@ -175,12 +177,12 @@ else:
                 color=alt.Color(field="status", scale=alt.Scale(domain=['APPROVED', 'BLOCKED'], range=['#16A34A', '#DC2626'])),
                 tooltip=['status', 'count()']
             ).properties(height=250)
-            st.altair_chart(donut, use_container_width=True)
+            st.altair_chart(donut, width="stretch")
         else:
             st.write("No gating checks yet.")
             
     with col3:
-        st.subheader("Block Reasons")
+        st.subheader("Block Reasons", help="Why did the code override the LLM's decision?")
         blocked_df = df[(df['event_type'] == 'GATING_CHECK') & (df['status'] == 'BLOCKED')]
         if not blocked_df.empty:
             bar = alt.Chart(blocked_df).mark_bar(color="#DC2626").encode(
@@ -188,7 +190,7 @@ else:
                 y=alt.Y('reason:N', title='', sort='-x', axis=alt.Axis(labelLimit=150)),
                 tooltip=['reason', 'count()']
             ).properties(height=250)
-            st.altair_chart(bar, use_container_width=True)
+            st.altair_chart(bar, width="stretch")
         else:
             st.write("No blocks yet.")
 

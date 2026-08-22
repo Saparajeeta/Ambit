@@ -62,7 +62,9 @@ Here are the most relevant Razorpay products found in the catalog for this query
 {history_str}
 Merchant Query: "{user_query}"
 """
-    try:
+    import concurrent.futures
+    
+    def call_gemini():
         response = client.models.generate_content(
             model='gemini-2.5-flash',
             contents=prompt,
@@ -70,8 +72,19 @@ Merchant Query: "{user_query}"
                 response_mime_type="application/json"
             )
         )
-        result = json.loads(response.text)
+        return json.loads(response.text)
+
+    try:
+        with concurrent.futures.ThreadPoolExecutor() as executor:
+            future = executor.submit(call_gemini)
+            result = future.result(timeout=15.0)
         return result
+    except concurrent.futures.TimeoutError:
+        return {
+            "reasoning": "Gemini API timed out after 15 seconds.",
+            "cart_skus": [],
+            "reply_to_user": "I'm sorry, I'm experiencing some network delays right now. Please try again."
+        }
     except Exception as e:
         return {
             "reasoning": f"Exception occurred during Gemini call: {str(e)}",

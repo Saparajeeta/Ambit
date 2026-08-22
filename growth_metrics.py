@@ -1,14 +1,14 @@
 import requests
 import uuid
+import json
+import statistics
 
-def simulate_conversation(mode: str) -> dict:
+def simulate_conversation(mode: str, opener: str) -> dict:
     session_id = f"sim_{mode}_{uuid.uuid4().hex[:8]}"
-    query = "I need a POS device for my store."
     
-    print(f"[{mode.upper()} MODE] -> {query}")
     resp = requests.post(
         "http://localhost:8000/chat",
-        json={"query": query, "session_id": session_id, "merchant_id": "merchant_a", "mode": mode, "actor_type": "ai_buyer"}
+        json={"query": opener, "session_id": session_id, "merchant_id": "merchant_a", "mode": mode, "actor_type": "ai_buyer"}
     )
     
     if resp.status_code != 200:
@@ -18,35 +18,73 @@ def simulate_conversation(mode: str) -> dict:
     items = data.get("cart_items", [])
     value = sum(i.get("price_inr", 0) for i in items)
     
-    print(f"[{mode.upper()} RESPONSE] -> cart size: {len(items)}, value: ₹{value}")
     return {"skus": [i["id"] for i in items], "value": value}
 
-def run_metrics(n=5):
-    print("=== Running Growth Metrics Simulation ===")
+def run_metrics(batches=5, per_batch=3):
+    print("=== Running Growth Metrics Simulation (High Rigor) ===")
     
-    baseline_revenue = 0
-    baseline_attach_count = 0
+    openers = [
+        "I need a POS device for my store.",
+        "What hardware can I use to accept in-store payments?",
+        "Looking for a payment terminal."
+    ]
     
-    upsell_revenue = 0
-    upsell_attach_count = 0
+    baseline_revenues = []
+    baseline_attaches = []
     
-    for _ in range(n):
-        b = simulate_conversation("baseline")
-        if b["value"] > 0:
-            baseline_revenue += b["value"]
-        if len(b["skus"]) > 1:
-            baseline_attach_count += 1
+    upsell_revenues = []
+    upsell_attaches = []
+    
+    for batch in range(batches):
+        print(f"Running Batch {batch + 1}/{batches}...")
+        b_rev = 0
+        b_att = 0
+        u_rev = 0
+        u_att = 0
+        
+        for i in range(per_batch):
+            opener = openers[i % len(openers)]
+            b = simulate_conversation("baseline", opener)
+            b_rev += b["value"]
+            if len(b["skus"]) > 1: b_att += 1
             
-        u = simulate_conversation("upsell")
-        if u["value"] > 0:
-            upsell_revenue += u["value"]
-        if len(u["skus"]) > 1:
-            upsell_attach_count += 1
+            u = simulate_conversation("upsell", opener)
+            u_rev += u["value"]
+            if len(u["skus"]) > 1: u_att += 1
             
+        baseline_revenues.append(b_rev / per_batch)
+        baseline_attaches.append(b_att / per_batch)
+        
+        upsell_revenues.append(u_rev / per_batch)
+        upsell_attaches.append(u_att / per_batch)
+            
+    b_rev_mean = statistics.mean(baseline_revenues)
+    b_rev_var = statistics.variance(baseline_revenues) if batches > 1 else 0
+    u_rev_mean = statistics.mean(upsell_revenues)
+    u_rev_var = statistics.variance(upsell_revenues) if batches > 1 else 0
+    
+    report = {
+        "runs": batches,
+        "conversations_per_run": per_batch,
+        "baseline": {
+            "avg_cart_value": b_rev_mean,
+            "variance": b_rev_var,
+            "avg_attach_rate": statistics.mean(baseline_attaches)
+        },
+        "upsell": {
+            "avg_cart_value": u_rev_mean,
+            "variance": u_rev_var,
+            "avg_attach_rate": statistics.mean(upsell_attaches)
+        }
+    }
+    
+    with open("growth_metrics_report.json", "w") as f:
+        json.dump(report, f, indent=4)
+        
     print("\n=== RESULTS ===")
-    print(f"BASELINE: Avg Value: ₹{baseline_revenue/n:.2f} | Attach Rate: {(baseline_attach_count/n)*100:.1f}%")
-    print(f"UPSELL:   Avg Value: ₹{upsell_revenue/n:.2f} | Attach Rate: {(upsell_attach_count/n)*100:.1f}%")
-    print("Ambit actively grows revenue while keeping it bounded.")
+    print(f"BASELINE: Avg Value: ₹{b_rev_mean:.2f} (Var: {b_rev_var:.2f}) | Attach Rate: {report['baseline']['avg_attach_rate']*100:.1f}%")
+    print(f"UPSELL:   Avg Value: ₹{u_rev_mean:.2f} (Var: {u_rev_var:.2f}) | Attach Rate: {report['upsell']['avg_attach_rate']*100:.1f}%")
+    print("Report saved to growth_metrics_report.json")
 
 if __name__ == "__main__":
     run_metrics()

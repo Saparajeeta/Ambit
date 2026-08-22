@@ -23,6 +23,7 @@ from audit.logger import (
     check_idempotency, verify_audit_integrity, purge_customer_pii
 )
 from seed_demo import seed_data, DB_PATH
+from agent.agent import load_catalog
 
 app = FastAPI(title="Ambit Bounded Checkout API (Hardened)")
 
@@ -148,6 +149,37 @@ async def chat_endpoint(req: ChatRequest):
     
     cart_skus = agent_result.get("cart_skus", [])
     agent_reply = agent_result.get("reply_to_user", "")
+    reasoning = agent_result.get("reasoning", "")
+    
+    # 1.5 Strict LLM Output Validation
+    is_valid = True
+    validation_error = ""
+    
+    if not isinstance(cart_skus, list) or not isinstance(agent_reply, str) or not isinstance(reasoning, str):
+        is_valid = False
+        validation_error = "Malformed JSON schema from LLM."
+    else:
+        # Validate that all SKUs exist for this merchant
+        catalog = load_catalog()
+        merchant_skus = {item["id"] for item in catalog if item["merchant_id"] == merchant_id}
+        for sku in cart_skus:
+            if not isinstance(sku, str) or sku not in merchant_skus:
+                is_valid = False
+                validation_error = f"Invalid or hallucinated SKU detected: {sku}"
+                break
+                
+    if not is_valid:
+        log_event(session_id, merchant_id, actor_type, "AGENT_OUTPUT_INVALID", {"raw_output": agent_result}, validation_error, "FAILED")
+        return ChatResponse(
+            agent_reply="I couldn't safely process that request. Let's try again.",
+            cart_items=[],
+            gating_passed=False,
+            gating_reason="Agent output failed strict validation.",
+            payment_successful=False,
+            payment_details={},
+            payment_error="",
+            payment_link_url=""
+        )
     
     if agent_reply:
         log_chat_message(session_id, "agent", agent_reply)
