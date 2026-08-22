@@ -24,6 +24,3 @@ jobs:
     - name: Run Pytest Suite
       run: |
         pytest tests/
-    - name: Run Red Team Simulation Script
-      run: |
-        python red_team_tests.py

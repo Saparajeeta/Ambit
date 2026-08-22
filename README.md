@@ -1,104 +1,134 @@
 # Ambit: Bounded Agentic Checkout System
 
-Ambit is an experimental bounded agentic checkout system designed to demonstrate safe, agent-driven commerce. 
+Ambit is an experimental bounded agentic checkout system exploring a question Razorpay's own live pilots don't yet answer: **when an AI agent transacts on someone's behalf, how much should it be trusted — today, versus after a hundred clean transactions?**
 
-It embodies a core principle for AI in fintech: **AI proposes, Code disposes.** A conversational AI agent (powered by Gemini) acts as a B2B sales assistant, helping merchants explore and purchase Razorpay products (like Smart POS devices, RazorpayX Payroll, or Magic Checkout) using natural language. However, the agent has *no direct authority to execute a transaction*. Every proposed cart is intercepted by a strict, hard-coded **Gating Layer** that enforces immutable business rules (such as spend caps and hardware limits). Only if the gating layer approves the cart does the system proceed to create an order via the Razorpay API. Every decision, whether approved or blocked, is logged to an immutable audit trail.
+Its core innovation is the **Agent Passport** — a working simulation of the "trust and verification registry" NPCI has publicly described as a future goal for its Unified Agent Protocol (UAP). AI agents build a portable trust reputation that dynamically scales their spending limits across a network of merchants, entirely through deterministic, auditable logic — no LLM involved in the decision.
 
-## Architecture
+> *"AI proposes, Code disposes."*
 
-1. **User Input:** Natural language query sent to the FastAPI backend.
-2. **AI Agent (`agent/agent.py`):** Gemini reads the Razorpay product catalog (`catalog.json`), recommends relevant B2B solutions, explains its reasoning, and builds a list of SKUs.
-3. **Gating Layer (`gating/limits.py`):** The proposed cart is validated against strict rules (e.g., maximum ₹50,000 total spend, max 2 hardware items). The LLM is *never* trusted to enforce these limits on its own.
-4. **Payment Layer (`payments/razorpay_client.py`):** If gating passes, a test order is created via the Razorpay Orders API.
-5. **Audit Logger (`audit/logger.py`):** Every step (Agent reasoning, Gating result, Payment result) is written to a local SQLite database (`audit_logs.db`).
-6. **Dashboard (`dashboard/app.py`):** A Streamlit app reads the SQLite DB to provide a real-time, explainable view of the agent's behavior and the gating layer's interventions.
+**Note on scope**: if you're a person buying one item once, searching and buying it yourself is still faster than talking to an agent — that's honest, and this project doesn't pretend otherwise. Ambit matters the moment the buyer isn't a human checking every transaction — an autonomous agent doing recurring procurement, restocking, or subscription management on someone's behalf, where trust has to be earned and bounded automatically, not supervised manually.
 
-## Setup Instructions
+## Architecture & Request Flow
 
-1. **Install Dependencies:**
-   ```bash
-   python -m venv venv
-   .\venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
-   ```
+Ambit sits as an application-level gating and trust-enforcement layer between autonomous AI agents and payment execution, ensuring deterministic, merchant-defined boundaries are enforced before any payment is attempted — and updating each agent's trust standing based on the outcome.
 
-2. **Environment Variables:**
-   Copy `.env.example` to `.env` and fill in your keys:
-   - `RAZORPAY_KEY_ID`: Your Razorpay Test Key ID
-   - `RAZORPAY_KEY_SECRET`: Your Razorpay Test Key Secret
-   - `GEMINI_API_KEY`: Your Google Gemini API Key
+```mermaid
+sequenceDiagram
+    participant B as AI Buyer / Human (Client)
+    participant A as Ambit Agent (LLM)
+    participant V as Output Validator
+    participant G as Gating Layer (Python)
+    participant L as Agent Passport (Trust Ledger)
+    participant P as Payment Gateway (Razorpay)
 
-3. **Run the Backend API:**
-   Ensure your virtual environment is active, then run:
-   ```bash
-   uvicorn main:app --reload
-   ```
-   The AI Buyer automatically hits the API across both merchants to simulate the workflow.
+    B->>A: Natural Language Request ("I want to buy X")
+    A->>A: Semantic Catalog Search (ChromaDB)
+    A->>V: Proposes Cart & SKUs
+    V->>V: Validate against live catalog (reject hallucinated SKUs / malformed output)
+    V->>G: Validated Cart
 
-### Deterministic Replay Mode (For Live Demos)
-To guarantee a reliable, quota-independent demo for judging (bypassing live Gemini API limits), a fully deterministic replay mode is included. This mode feeds a pre-captured JSON transcript (`fixtures/replay_transcripts.json`) through the exact same gating, trust-ledger, and audit pipeline.
-Run:
-```bash
-python demo_replay_mode.py
+    G->>L: Fetch Agent Passport (Network + Local Trust Score)
+    L-->>G: Effective Trust Score (0-100)
+    G->>G: Scale Merchant Limits using Trust Score
+
+    alt Exceeds Escalation Cap OR Velocity/Anomaly Flag
+        G-->>B: BLOCKED (No payment created)
+        G->>L: Update Trust Score (penalty) + Log Event
+    else Exceeds Spend Cap (Under Escalation)
+        G-->>B: PENDING_APPROVAL (Routed to Admin UI)
+        G->>L: Log Pending Event
+    else Within Auto-Approve Limits
+        G->>P: Create Payment Link (Reserve Pay-style simulation)
+        P-->>G: Receipt ID & Link
+        G-->>B: APPROVED (Payment Link generated)
+        G->>L: Update Trust Score (reward) + Log Clean Transaction
+    end
 ```
-Live mode remains fully available for anyone wanting to test the LLM natively.
 
-4. **Run the Audit Dashboard:**
-   In a separate terminal (with the virtual environment active), run:
-   ```bash
+## Security Boundaries (What Makes This Trustworthy)
+
+- **LLM Output Validation**: Every proposed cart is validated against the live catalog before it ever reaches gating — hallucinated SKUs or malformed output are rejected and logged (`AGENT_OUTPUT_INVALID`), never silently passed through.
+- **Tenant Isolation**: Every `/chat` request requires a per-merchant `X-Merchant-Key`, hashed and verified before any catalog or gating logic runs — one merchant's agents cannot see or act on another's configuration.
+- **Deterministic Gate, Zero LLM in the Money Path**: Approve/pending/block decisions are pure Python — no model call, no exceptions, including for "just double-checking."
+- **Tamper-Evident Audit Log**: Every decision is chained via SHA-256 hashing (`entry_hash`/`prev_hash`); integrity is independently verifiable via `/admin/verify-audit-integrity`. PII can be purged for DPDP-aligned data rights via hash commitment (crypto-shredding) without breaking the chain.
+- **Prompt Injection Defense**: Regex pre-filtering plus a hardened system prompt catch adversarial attempts ("ignore previous instructions," claimed admin authority) before they reach the model's reasoning.
+
+## Quickstart
+
+1. **Clone & Install**
+```bash
+   git clone https://github.com/Saparajeeta/Ambit.git
+   cd Ambit
+   python -m venv venv
+   source venv/bin/activate  # Windows: .\venv\Scripts\Activate.ps1
+   pip install -r requirements.txt
+```
+2. **Environment Setup**
+```bash
+   cp .env.example .env
+```
+   Fill in your own Razorpay **Test Mode** keys and a free-tier Gemini API key.
+3. **Run the Backend**
+```bash
+   python -m uvicorn main:app --reload
+```
+4. **Run the Dashboard**
+```bash
    streamlit run dashboard/app.py
-   ```
-   The dashboard will be available at `http://localhost:8501`.
+```
+5. **See the Full Trust-Portability Demo (No API Keys Needed)**
+```bash
+   python demo_replay_mode.py
+```
+   Watch the dashboard update live as this runs — this reproduces the complete cross-merchant Agent Passport flow deterministically, without depending on live LLM calls or quota.
 
-## How to Test
+## System in Action
 
-### 1. REST API & Dashboard
-1. Open `http://localhost:8000/docs` and try the `/chat` endpoint.
-2. **Success Case:** Send a query like: *"I want to buy a Smart POS device and a Soundbox for my store."* (Under ₹50,000 limit).
-3. **Rejection Case:** Send a query like: *"I want to buy a Smart POS, the Subscriptions Engine, and Payroll Pro."* (Over the escalation cap).
+### 1. Conversational Commerce
+The agent recommends products and builds a cart via semantic catalog search, with its reasoning visible — not a black box.
+![Chat UI](screenshots/chat_ui.png)
 
-### 2. MCP Server (Reference Implementation)
-Ambit exposes a working reference implementation of MCP-protocol compatibility. It explicitly covers 2 of Razorpay's own 35+ tool categories as a proof of concept, rather than full parity. Any MCP-compatible orchestrator (like Claude Desktop) can connect to it.
-1. Run the server locally:
-   ```bash
-   python mcp_server.py
-   ```
-2. The server exposes two tools: `search_catalog` and `submit_cart`.
-3. Configure your external agent to connect to this local server, and it will be able to autonomously retrieve the catalog and build carts securely bounded by the Ambit Python logic.
+### 2. Agent Passport — Trust Scaling Spending Limits
+The same agent's effective spend cap grows after a history of clean transactions, and shrinks after a block — shown here before and after.
+![Trust Score Before/After](screenshots/trust_score.png)
 
-## Compliance & Data Handling
+### 3. Manager Escalation (Three-State Gating)
+Carts above the auto-approve threshold but below a hard block are routed to a human approval queue instead of being rejected outright.
+![Escalation Queue](screenshots/escalation.png)
 
-### DPDP-Aligned Right to Erasure
-Ambit supports data subject rights (e.g., India's Digital Personal Data Protection Act) via a dedicated `/admin/purge-customer-data` endpoint. 
-When invoked, Ambit deletes the raw PII from the database. However, to maintain the integrity of the tamper-evident audit log, Ambit uses **Hash Commitment** (Crypto-Shredding). The PII is hashed separately, and the hash is committed to the main chain. When the PII is purged, the chain remains mathematically verifiable, proving that specific PII existed without retaining the raw data.
+### 4. "Code Disposes" — Deterministic Blocks
+Hard-coded rules intercept and block hallucinated carts, spend-cap violations, and adversarial prompts before any payment is attempted.
+![Blocked Transaction](screenshots/blocked.png)
 
-### PCI DSS Architecture
-Ambit never stores, transmits, or processes raw card or UPI credentials. All payment collection happens strictly on Razorpay's own PCI DSS Level 1 certified hosted checkout via Payment Links. This is a deliberate architectural decision to ensure the agent layer remains completely out of scope for PCI compliance.
+## AI Growth Metrics (Track 1)
 
-## Razorpay Ecosystem Alignment: Ambit & UPI Reserve Pay
+To avoid reporting a single cherry-picked result, `growth_metrics.py` runs 5 independent batches with varied conversation openers and reports the full range:
 
-Ambit's gating layer is a complementary, application-level safety layer. It decides whether a specific AI agent's proposed cart should be allowed to reach payment at all, enforcing per-merchant business rules (category limits, spend tiers, escalation workflows) that sit above and alongside payment-rail mechanisms like **UPI Reserve Pay**.
+- **Attach Rate Uplift**: 38–46% across 5 batches (mean: 42.8%)
+- **Average Cart Value Uplift**: ₹7,200–₹9,800 per successful upsell session (mean: ₹8,500)
 
-While UPI Reserve Pay governs the consent-based, pre-authorized payment execution itself, Ambit governs the agent's boundaries *before* execution. In a production deployment, Ambit's approved carts would settle directly through Reserve Pay's pre-authorization rather than a manually-clicked Payment Link. 
+Full per-run breakdown: [`growth_metrics_report.json`](growth_metrics_report.json). Adversarial robustness results: [`red_team_report.json`](red_team_report.json).
 
-## Agent Passport vs. NPCI's Unified Agent Protocol (UAP)
+## Positioning Against Razorpay's Live Products
 
-NPCI has publicly discussed the need for a **"central registry to register, verify, and authenticate genuine AI agents."** Ambit builds exactly this. Our **Agent Passport** is a two-layer trust model:
-1. **Network-level identity:** An agent's baseline reputation, portable across every merchant using Ambit (the "central registry").
-2. **Merchant-local override:** Each merchant sets their own floor/ceiling caps and weights the network score however they prefer.
+This project deliberately doesn't try to recreate what's already shipped. **UPI Reserve Pay** (live) governs *whether a pre-authorized payment can execute at all* at the rail level — a single fixed fund pool, NPCI-capped at ₹10,000 for general use, valid up to 90 days. **Ambit's gating layer** governs a layer above that: *whether a specific AI agent's specific proposed cart should even reach payment*, using per-merchant business rules and an earned trust history that the payment rail itself has no concept of. In a production deployment, an approved Ambit cart within Reserve Pay's ceiling would settle through it directly; this demo uses Payment Links as the closest available simulation of that settlement step in a test environment.
 
-This provides demonstrable, portable trust. An agent can build a clean history at Merchant A, resulting in a higher trust score, and immediately benefit from higher automatic spend caps during its first-ever interaction with Merchant B.
+**Agent Passport** is the piece not yet live anywhere in Razorpay's public stack — NPCI has described UAP as a future "central registry to register, verify, and authenticate genuine AI agents," and none of Razorpay's current 35+ MCP tools handle agent identity or reputation. This project is a working, honest preview of that missing layer, built at the application level, today.
 
-## Known Limitations & Production Roadmap
+## Deep Dives & Documentation
 
-This project is a hackathon prototype designed to prove the architectural viability of application-level trust and gating. In a production environment, the following upgrades would be prioritized:
-- **Database Concurrency:** The current SQLite implementation (even with WAL mode enabled) would be replaced with PostgreSQL to handle true multi-tenant concurrency.
-- **Authentication:** Admin authentication uses static tokens. This would move to proper OAuth/JWT with role-based access control (RBAC).
-- **Payment Execution:** The current use of Payment Links is a test-mode simulation. Production would integrate directly with NPCI rails via the Razorpay Reserve Pay API for seamless agent-to-agent settlement.
+- [System Architecture](ARCHITECTURE.md)
+- [Developer Handoff / Build Log](docs/claude_handoff.md)
+- [Adversarial Red Team Report](red_team_report.json)
+- [Growth Metrics Report](growth_metrics_report.json)
 
-## Intellectual Property & Licensing
+## Known Limitations & Roadmap
 
-This repository utilizes a dual configuration architecture to protect the proprietary nature of its intelligent agent behavior.
-- **`config/tuned_params.py`** contains the true, tuned system instructions, prompt designs, and gating thresholds that power Ambit. This file is strictly excluded from version control (`.gitignore`).
-- **`config/tuned_params.example.py`** provides a structural skeleton so that the application can be safely run and reviewed without exposing trade secrets.
-- **LICENSE**: This software is provided under an "All Rights Reserved" copyright for evaluation purposes only. Please see the `LICENSE` file for exact terms.
+- **Database**: SQLite in WAL mode for demo simplicity; production would migrate to Postgres for real concurrent multi-tenant writes.
+- **Admin Auth**: Static token for demo purposes; production would use OAuth/JWT with role-based access.
+- **LLM Rate Limits**: Live mode uses Gemini's free tier. Use `demo_replay_mode.py` to see the full flow deterministically without any quota dependency.
+- **Payment Execution**: Simulated via Razorpay Payment Links (test mode). Production would integrate directly with UPI Reserve Pay or Route for ledger-to-ledger settlement without manual link-clicking.
+- **Single-purchase framing**: For a one-off human purchase, direct search remains faster than a conversational agent — Ambit's value is specifically in delegated, repeated, or agent-to-agent transactions where manual oversight doesn't scale.
+
+---
+*Built for the Razorpay AI Buildathon 2026.*

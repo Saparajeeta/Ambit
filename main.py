@@ -24,7 +24,8 @@ from payments.razorpay_client import create_payment_link
 from audit.logger import (
     log_event, log_chat_message, get_chat_history, update_merchant_config,
     check_idempotency, verify_audit_integrity, purge_customer_pii, get_merchant_config,
-    create_pending_approval, update_pending_approval, get_pending_approvals, sanitize_for_log
+    create_pending_approval, update_pending_approval, get_pending_approvals, sanitize_for_log,
+    archive_and_reset_db
 )
 from trust.ledger import update_trust_ledger
 from seed_demo import seed_data, DB_PATH
@@ -124,6 +125,9 @@ class AdminConfigRequest(BaseModel):
     max_hardware_items: int
     network_trust_weight: float
     network_trust_enabled: bool
+
+class AdminResetRequest(BaseModel):
+    confirmation: str
 
 class ChatResponse(BaseModel):
     agent_reply: str
@@ -383,3 +387,15 @@ async def purge_pii(session_id: str, request: Request, x_admin_token: Optional[s
     verify_admin(x_admin_token)
     purged = purge_customer_pii(session_id)
     return {"status": "success", "rows_purged": purged}
+
+@app.post("/admin/reset")
+async def reset_database(req: AdminResetRequest, request: Request, x_admin_token: Optional[str] = Header(None)):
+    check_admin_rate_limit(request.client.host)
+    verify_admin(x_admin_token)
+    if req.confirmation != "RESET":
+        raise HTTPException(status_code=400, detail="Invalid confirmation string. Must be 'RESET'.")
+        
+    log_event("SYSTEM", "SYSTEM", "admin", "DATABASE_RESET", {}, "Admin requested full database reset and archive.", "SUCCESS")
+    archive_and_reset_db()
+    
+    return {"status": "success", "message": "Database archived and live tables reset successfully."}

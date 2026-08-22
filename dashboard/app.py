@@ -103,18 +103,29 @@ with st.sidebar:
     
     selected_merchant = st.selectbox("Active Merchant", ["merchant_a", "merchant_b"], help="Switch merchants to see dynamic routing and constraints.")
     
-    if st.button("Reset All Demo Data", type="primary", help="Clear all database logs and trust scores to start a fresh demo."):
-        conn = sqlite3.connect(DB_PATH)
-        cursor = conn.cursor()
-        cursor.execute("DELETE FROM logs")
-        cursor.execute("DELETE FROM agent_passport")
-        cursor.execute("DELETE FROM agent_identities")
-        cursor.execute("DELETE FROM pending_approvals")
-        cursor.execute("DELETE FROM chat_history")
-        conn.commit()
-        conn.close()
-        st.session_state.chat_history = []
-        st.rerun()
+    st.divider()
+    
+    with st.expander("Admin & Developer Tools", expanded=False):
+        st.markdown("### Danger Zone")
+        with st.form("reset_form"):
+            st.markdown("Clear all database logs and trust scores to start a fresh demo.")
+            admin_token = st.text_input("Admin Token", type="password")
+            confirm_str = st.text_input("Type 'RESET' to confirm")
+            submitted = st.form_submit_button("Reset All Demo Data", type="primary")
+            
+            if submitted:
+                import requests
+                try:
+                    resp = requests.post(f"{API_URL}/admin/reset", headers={"X-Admin-Token": admin_token}, json={"confirmation": confirm_str})
+                    if resp.status_code == 200:
+                        st.session_state.chat_history = []
+                        st.success("Database wiped successfully!")
+                        time.sleep(1)
+                        st.rerun()
+                    else:
+                        st.error(f"Reset failed: {resp.json().get('detail', 'Unknown error')}")
+                except Exception as e:
+                    st.error(f"API Connection Error: {e}")
         
     st.divider()
     st.title("Filters")

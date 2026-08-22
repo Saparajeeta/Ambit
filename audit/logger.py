@@ -360,5 +360,31 @@ def get_pending_approvals(merchant_id: str = None) -> list:
     conn.close()
     return [dict(row) for row in rows]
 
+def archive_and_reset_db():
+    """
+    Safely archives the database file by copying it to a timestamped backup, 
+    then deletes transactional data from the current active database to reset the demo 
+    without dropping the merchant configuration.
+    """
+    import shutil
+    
+    timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    archive_path = os.path.join(os.path.dirname(__file__), '..', f'audit_logs_archived_{timestamp}.db')
+    
+    # 1. Copy the current DB to archive
+    shutil.copy2(DB_PATH, archive_path)
+    
+    # 2. Reset the live DB transactional tables
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("BEGIN EXCLUSIVE")
+    cursor.execute("DELETE FROM logs")
+    cursor.execute("DELETE FROM agent_passport")
+    cursor.execute("DELETE FROM agent_identities")
+    cursor.execute("DELETE FROM pending_approvals")
+    cursor.execute("DELETE FROM chat_history")
+    conn.commit()
+    conn.close()
+
 # Initialize DB when module is imported
 init_db()
