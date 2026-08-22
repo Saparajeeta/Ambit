@@ -231,9 +231,3 @@ else:
             {details_html}
         </div>
         """, unsafe_allow_html=True)
-        
-        with st.expander("Raw JSON"):
-            try:
-                st.json(json.loads(row['details']))
-            except:
-                st.write(row['details'])
