@@ -2,12 +2,14 @@ import requests
 import uuid
 import json
 import statistics
+import os
 
 def simulate_conversation(mode: str, opener: str) -> dict:
     session_id = f"sim_{mode}_{uuid.uuid4().hex[:8]}"
     
+    api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
     resp = requests.post(
-        "http://localhost:8000/chat",
+        f"{api_base}/chat",
         json={"query": opener, "session_id": session_id, "merchant_id": "merchant_a", "mode": mode, "actor_type": "ai_buyer"}
     )
     

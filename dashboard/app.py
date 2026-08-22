@@ -122,8 +122,9 @@ if len(st.session_state.chat_history) > 0 and st.session_state.chat_history[-1][
     with st.sidebar:
         with st.spinner("Thinking..."):
             try:
+                api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
                 res = requests.post(
-                    "http://localhost:8000/chat",
+                    f"{api_base}/chat",
                     json={
                         "session_id": st.session_state.session_id, 
                         "query": user_query,

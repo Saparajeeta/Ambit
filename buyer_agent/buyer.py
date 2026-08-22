@@ -26,8 +26,9 @@ class AIBuyer:
         print(f"\n[AI Buyer] -> Ambit: {query}")
         self.conversation_history.append({"role": "user", "content": query})
         
+        api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
         response = requests.post(
-            "http://localhost:8000/chat",
+            f"{api_base}/chat",
             json={
                 "session_id": self.session_id,
                 "merchant_id": self.merchant_id,
