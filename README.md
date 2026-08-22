@@ -60,6 +60,14 @@ When invoked, Ambit deletes the raw PII from the database. However, to maintain 
 ### PCI DSS Architecture
 Ambit never stores, transmits, or processes raw card or UPI credentials. All payment collection happens strictly on Razorpay's own PCI DSS Level 1 certified hosted checkout via Payment Links. This is a deliberate architectural decision to ensure the agent layer remains completely out of scope for PCI compliance.
 
+## Razorpay Ecosystem Alignment: Ambit & UPI Reserve Pay
+
+Ambit's gating layer is a complementary, application-level safety layer. It decides whether a specific AI agent's proposed cart should be allowed to reach payment at all, enforcing per-merchant business rules (category limits, spend tiers, escalation workflows) that sit above and alongside payment-rail mechanisms like **UPI Reserve Pay**.
+
+While UPI Reserve Pay governs the consent-based, pre-authorized payment execution itself, Ambit governs the agent's boundaries *before* execution. In a production deployment, Ambit's approved carts would settle directly through Reserve Pay's pre-authorization rather than a manually-clicked Payment Link. 
+
+*Note: This project uses Payment Links in test mode as the closest available simulation of that settlement step, since direct UPI Reserve Pay rail integration requires production-level NPCI access not available in a hackathon test environment.*
+
 ## Intellectual Property & Licensing
 
 This repository utilizes a dual configuration architecture to protect the proprietary nature of its intelligent agent behavior.

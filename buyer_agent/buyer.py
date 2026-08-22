@@ -27,8 +27,10 @@ class AIBuyer:
         self.conversation_history.append({"role": "user", "content": query})
         
         api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
+        merchant_key = "sk_test_merchant_a" if self.merchant_id == "merchant_a" else "sk_test_merchant_b"
         response = requests.post(
             f"{api_base}/chat",
+            headers={"X-Merchant-Key": merchant_key},
             json={
                 "session_id": self.session_id,
                 "merchant_id": self.merchant_id,

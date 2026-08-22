@@ -10,6 +10,7 @@ def simulate_conversation(mode: str, opener: str) -> dict:
     api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
     resp = requests.post(
         f"{api_base}/chat",
+        headers={"X-Merchant-Key": "sk_test_merchant_a"},
         json={"query": opener, "session_id": session_id, "merchant_id": "merchant_a", "mode": mode, "actor_type": "ai_buyer"}
     )
     

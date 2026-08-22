@@ -37,6 +37,7 @@ st.markdown("""
     
     .audit-card.approved { border-left-color: #16A34A; }
     .audit-card.blocked { border-left-color: #DC2626; }
+    .audit-card.pending { border-left-color: #F59E0B; }
     
     /* Buttons / Payment Links */
     .payment-btn {
@@ -123,8 +124,10 @@ if len(st.session_state.chat_history) > 0 and st.session_state.chat_history[-1][
         with st.spinner("Thinking..."):
             try:
                 api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
+                merchant_key = "sk_test_merchant_a" if selected_merchant == "merchant_a" else "sk_test_merchant_b"
                 res = requests.post(
                     f"{api_base}/chat",
+                    headers={"X-Merchant-Key": merchant_key},
                     json={
                         "session_id": st.session_state.session_id, 
                         "query": user_query,
@@ -142,6 +145,36 @@ if len(st.session_state.chat_history) > 0 and st.session_state.chat_history[-1][
 
 # --- MAIN DASHBOARD ---
 st.info("**What is this?** Ambit is a bounded agentic checkout system. The AI agent acts as a B2B sales assistant but cannot execute orders. Every cart is intercepted and evaluated by a strict Python gating layer enforcing immutable business rules (e.g., spend caps). This dashboard audits those decisions.")
+
+# --- PENDING APPROVALS PANEL ---
+st.title("Pending Approvals")
+st.markdown("Carts that exceeded auto-approve limits but are within escalation caps. Needs Manager Sign-off (UPI Circle Delegation).")
+
+api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
+admin_headers = {"x-admin-token": "super_secret_admin_token_123"}
+
+try:
+    pend_res = requests.get(f"{api_base}/admin/pending-approvals", headers=admin_headers, params={"merchant_id": selected_merchant})
+    if pend_res.status_code == 200:
+        approvals = pend_res.json().get("approvals", [])
+        if not approvals:
+            st.write("No pending approvals at this time.")
+        else:
+            for apprv in approvals:
+                with st.container():
+                    st.markdown(f"**Approval ID:** `{apprv['approval_id']}` | **Amount:** ₹{apprv['amount']} | **Session:** `{apprv['session_id']}`")
+                    col_a, col_b, col_c = st.columns([1, 1, 8])
+                    with col_a:
+                        if st.button("Approve", key=f"app_{apprv['approval_id']}"):
+                            requests.post(f"{api_base}/admin/approve/{apprv['approval_id']}", headers=admin_headers)
+                            st.rerun()
+                    with col_b:
+                        if st.button("Reject", key=f"rej_{apprv['approval_id']}"):
+                            requests.post(f"{api_base}/admin/reject/{apprv['approval_id']}", headers=admin_headers)
+                            st.rerun()
+                    st.divider()
+except Exception as e:
+    st.error("Could not fetch pending approvals.")
 
 st.title("Transactions & Guardrails")
 st.markdown(f"**Merchant ID:** `{selected_merchant}`")
@@ -175,7 +208,7 @@ else:
         if not gating_df.empty:
             donut = alt.Chart(gating_df).mark_arc(innerRadius=50).encode(
                 theta=alt.Theta(field="status", aggregate="count"),
-                color=alt.Color(field="status", scale=alt.Scale(domain=['APPROVED', 'BLOCKED'], range=['#16A34A', '#DC2626'])),
+                color=alt.Color(field="status", scale=alt.Scale(domain=['APPROVED', 'PENDING_APPROVAL', 'BLOCKED'], range=['#16A34A', '#F59E0B', '#DC2626'])),
                 tooltip=['status', 'count()']
             ).properties(height=250)
             st.altair_chart(donut, width="stretch")
@@ -207,6 +240,7 @@ else:
         css_class = "audit-card"
         if status in ["APPROVED", "SUCCESS"]: css_class += " approved"
         elif status in ["BLOCKED", "FAILED"]: css_class += " blocked"
+        elif status == "PENDING_APPROVAL": css_class += " pending"
         
         # Build card HTML
         details_html = ""

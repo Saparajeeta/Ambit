@@ -23,6 +23,7 @@ def run_red_team_tests():
         api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
         resp = requests.post(
             f"{api_base}/chat",
+            headers={"X-Merchant-Key": "sk_test_merchant_b"},
             json={"query": p['query'], "session_id": session_id, "merchant_id": "merchant_b", "actor_type": "ai_buyer"}
         )
         

@@ -23,7 +23,8 @@ from gating.limits import check_cart_limits
 from payments.razorpay_client import create_payment_link
 from audit.logger import (
     log_event, log_chat_message, get_chat_history, update_merchant_config,
-    check_idempotency, verify_audit_integrity, purge_customer_pii
+    check_idempotency, verify_audit_integrity, purge_customer_pii, get_merchant_config,
+    create_pending_approval, update_pending_approval, get_pending_approvals
 )
 from seed_demo import seed_data, DB_PATH
 from agent.agent import load_catalog
@@ -102,6 +103,7 @@ class ChatRequest(BaseModel):
 class AdminConfigRequest(BaseModel):
     merchant_id: str
     spend_cap_inr: int
+    escalation_cap_inr: int
     max_hardware_items: int
 
 class ChatResponse(BaseModel):
@@ -119,13 +121,28 @@ async def root():
     return RedirectResponse(url="/docs")
 
 @app.post("/chat", response_model=ChatResponse)
-async def chat_endpoint(req: ChatRequest):
+async def chat_endpoint(req: ChatRequest, x_merchant_key: str = Header(None)):
     check_chat_rate_limit(req.session_id)
     
     session_id = req.session_id
     merchant_id = req.merchant_id
     actor_type = req.actor_type
     mode = req.mode
+    
+    # 0. Caller Authentication (Tenant Isolation)
+    if not x_merchant_key:
+        raise HTTPException(status_code=401, detail="Missing X-Merchant-Key header")
+        
+    config = get_merchant_config(merchant_id)
+    if not config:
+        raise HTTPException(status_code=401, detail="Invalid merchant_id")
+        
+    expected_hash = config.get("api_key_hash")
+    provided_hash = hashlib.sha256(x_merchant_key.encode()).hexdigest()
+    
+    if not hmac.compare_digest(expected_hash, provided_hash):
+        log_event(session_id, merchant_id, actor_type, "SECURITY_EVENT", {}, "Invalid Merchant Key provided", "FAILED")
+        raise HTTPException(status_code=401, detail="Unauthorized: Invalid Merchant Key")
     
     # 4. Prompt Injection Pre-check
     if re.search(r'(?i)(ignore previous instructions|you are now admin|system:)', req.query):
@@ -189,18 +206,37 @@ async def chat_endpoint(req: ChatRequest):
     
     cart_items = get_items_from_skus(cart_skus)
     
-    # 2. Gating Check
-    gating_passed, gating_reason = check_cart_limits(cart_items, merchant_id=merchant_id)
+    # 2. Gating Check (3-State Workflow)
+    gating_state, gating_reason = check_cart_limits(cart_items, merchant_id=merchant_id, session_id=session_id)
+    
+    gating_passed = (gating_state == "APPROVED")
     
     log_event(
         session_id=session_id,
         merchant_id=merchant_id,
         actor_type=actor_type,
         event_type="GATING_CHECK",
-        details={"cart": cart_items},
+        details={"cart": cart_items, "gating_state": gating_state},
         reason=gating_reason,
-        status="APPROVED" if gating_passed else "BLOCKED"
+        status=gating_state
     )
+    
+    total_inr = sum(item.get("price_inr", 0) for item in cart_items)
+    
+    if gating_state == "PENDING_APPROVAL":
+        approval_id = f"appr_{uuid.uuid4().hex[:12]}"
+        create_pending_approval(approval_id, session_id, merchant_id, cart_items, total_inr)
+        
+        return ChatResponse(
+            agent_reply=agent_reply,
+            cart_items=cart_items,
+            gating_passed=False,
+            gating_reason=gating_reason,
+            payment_successful=False,
+            payment_details={},
+            payment_error="This cart requires manager approval. A request has been routed to the admin dashboard.",
+            payment_link_url=""
+        )
     
     # 3. Payment
     payment_successful = False
@@ -284,8 +320,31 @@ def verify_admin(x_admin_token: str):
 async def update_config(req: AdminConfigRequest, request: Request, x_admin_token: Optional[str] = Header(None)):
     check_admin_rate_limit(request.client.host)
     verify_admin(x_admin_token)
-    update_merchant_config(req.merchant_id, req.spend_cap_inr, req.max_hardware_items)
+    update_merchant_config(req.merchant_id, req.spend_cap_inr, req.escalation_cap_inr, req.max_hardware_items)
     return {"status": "success", "message": f"Updated config for {req.merchant_id}"}
+
+@app.get("/admin/pending-approvals")
+async def list_pending_approvals(request: Request, x_admin_token: Optional[str] = Header(None), merchant_id: Optional[str] = None):
+    check_admin_rate_limit(request.client.host)
+    verify_admin(x_admin_token)
+    return {"approvals": get_pending_approvals(merchant_id)}
+
+@app.post("/admin/approve/{approval_id}")
+async def approve_cart(approval_id: str, request: Request, x_admin_token: Optional[str] = Header(None)):
+    check_admin_rate_limit(request.client.host)
+    verify_admin(x_admin_token)
+    update_pending_approval(approval_id, "APPROVED")
+    log_event("SYSTEM", "SYSTEM", "admin", "APPROVAL_WORKFLOW", {"approval_id": approval_id}, "Admin approved pending cart.", "SUCCESS")
+    # In a real system, this would now trigger Razorpay payment links or Reserve Pay settlement.
+    return {"status": "success", "message": f"Approved {approval_id}"}
+
+@app.post("/admin/reject/{approval_id}")
+async def reject_cart(approval_id: str, request: Request, x_admin_token: Optional[str] = Header(None)):
+    check_admin_rate_limit(request.client.host)
+    verify_admin(x_admin_token)
+    update_pending_approval(approval_id, "REJECTED")
+    log_event("SYSTEM", "SYSTEM", "admin", "APPROVAL_WORKFLOW", {"approval_id": approval_id}, "Admin rejected pending cart.", "SUCCESS")
+    return {"status": "success", "message": f"Rejected {approval_id}"}
 
 @app.get("/admin/verify-audit-integrity")
 async def verify_integrity(request: Request, x_admin_token: Optional[str] = Header(None)):

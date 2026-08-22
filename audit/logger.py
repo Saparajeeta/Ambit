@@ -47,24 +47,42 @@ def init_db():
         CREATE TABLE IF NOT EXISTS merchant_config (
             merchant_id TEXT PRIMARY KEY,
             spend_cap_inr INTEGER NOT NULL,
-            max_hardware_items INTEGER NOT NULL
+            escalation_cap_inr INTEGER NOT NULL,
+            max_hardware_items INTEGER NOT NULL,
+            api_key_hash TEXT NOT NULL
+        )
+    ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS pending_approvals (
+            approval_id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            merchant_id TEXT NOT NULL,
+            cart_details TEXT NOT NULL,
+            amount INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'PENDING'
         )
     ''')
     
     # Initialize default values if not present
     try:
         from config.tuned_params import (
-            DEFAULT_MERCHANT_A_SPEND_CAP, DEFAULT_MERCHANT_A_MAX_HW,
-            DEFAULT_MERCHANT_B_SPEND_CAP, DEFAULT_MERCHANT_B_MAX_HW
+            DEFAULT_MERCHANT_A_SPEND_CAP, DEFAULT_MERCHANT_A_ESCALATION_CAP, DEFAULT_MERCHANT_A_MAX_HW, MERCHANT_A_KEY,
+            DEFAULT_MERCHANT_B_SPEND_CAP, DEFAULT_MERCHANT_B_ESCALATION_CAP, DEFAULT_MERCHANT_B_MAX_HW, MERCHANT_B_KEY
         )
     except ImportError:
         from config.tuned_params_example import (
-            DEFAULT_MERCHANT_A_SPEND_CAP, DEFAULT_MERCHANT_A_MAX_HW,
-            DEFAULT_MERCHANT_B_SPEND_CAP, DEFAULT_MERCHANT_B_MAX_HW
+            DEFAULT_MERCHANT_A_SPEND_CAP, DEFAULT_MERCHANT_A_ESCALATION_CAP, DEFAULT_MERCHANT_A_MAX_HW, MERCHANT_A_KEY,
+            DEFAULT_MERCHANT_B_SPEND_CAP, DEFAULT_MERCHANT_B_ESCALATION_CAP, DEFAULT_MERCHANT_B_MAX_HW, MERCHANT_B_KEY
         )
         
-    cursor.execute('INSERT OR IGNORE INTO merchant_config (merchant_id, spend_cap_inr, max_hardware_items) VALUES (?, ?, ?)', ('merchant_a', DEFAULT_MERCHANT_A_SPEND_CAP, DEFAULT_MERCHANT_A_MAX_HW))
-    cursor.execute('INSERT OR IGNORE INTO merchant_config (merchant_id, spend_cap_inr, max_hardware_items) VALUES (?, ?, ?)', ('merchant_b', DEFAULT_MERCHANT_B_SPEND_CAP, DEFAULT_MERCHANT_B_MAX_HW))
+    hash_a = hashlib.sha256(MERCHANT_A_KEY.encode()).hexdigest()
+    hash_b = hashlib.sha256(MERCHANT_B_KEY.encode()).hexdigest()
+    
+    cursor.execute('INSERT OR IGNORE INTO merchant_config (merchant_id, spend_cap_inr, escalation_cap_inr, max_hardware_items, api_key_hash) VALUES (?, ?, ?, ?, ?)', 
+                   ('merchant_a', DEFAULT_MERCHANT_A_SPEND_CAP, DEFAULT_MERCHANT_A_ESCALATION_CAP, DEFAULT_MERCHANT_A_MAX_HW, hash_a))
+    cursor.execute('INSERT OR IGNORE INTO merchant_config (merchant_id, spend_cap_inr, escalation_cap_inr, max_hardware_items, api_key_hash) VALUES (?, ?, ?, ?, ?)', 
+                   ('merchant_b', DEFAULT_MERCHANT_B_SPEND_CAP, DEFAULT_MERCHANT_B_ESCALATION_CAP, DEFAULT_MERCHANT_B_MAX_HW, hash_b))
     
     conn.commit()
     conn.close()
@@ -158,26 +176,37 @@ def get_merchant_config(merchant_id: str) -> dict:
     """
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute('SELECT spend_cap_inr, max_hardware_items FROM merchant_config WHERE merchant_id = ?', (merchant_id,))
+    cursor.execute('SELECT spend_cap_inr, escalation_cap_inr, max_hardware_items, api_key_hash FROM merchant_config WHERE merchant_id = ?', (merchant_id,))
     row = cursor.fetchone()
     conn.close()
     if row:
-        return {"spend_cap_inr": row["spend_cap_inr"], "max_hardware_items": row["max_hardware_items"]}
+        return {
+            "spend_cap_inr": row["spend_cap_inr"], 
+            "escalation_cap_inr": row["escalation_cap_inr"],
+            "max_hardware_items": row["max_hardware_items"],
+            "api_key_hash": row["api_key_hash"]
+        }
     return {}
 
-def update_merchant_config(merchant_id: str, spend_cap_inr: int, max_hardware_items: int):
+def update_merchant_config(merchant_id: str, spend_cap_inr: int, escalation_cap_inr: int, max_hardware_items: int):
     """
     Updates the dynamic gating configuration. EXCLUSIVELY CALLED BY ADMIN PATH.
     """
     conn = get_connection()
     cursor = conn.cursor()
+    # keep the existing api_key_hash since admin config doesn't update auth here
+    cursor.execute('SELECT api_key_hash FROM merchant_config WHERE merchant_id = ?', (merchant_id,))
+    row = cursor.fetchone()
+    hash_val = row["api_key_hash"] if row else ""
+    
     cursor.execute('''
-        INSERT INTO merchant_config (merchant_id, spend_cap_inr, max_hardware_items)
-        VALUES (?, ?, ?)
+        INSERT INTO merchant_config (merchant_id, spend_cap_inr, escalation_cap_inr, max_hardware_items, api_key_hash)
+        VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(merchant_id) DO UPDATE SET
             spend_cap_inr=excluded.spend_cap_inr,
+            escalation_cap_inr=excluded.escalation_cap_inr,
             max_hardware_items=excluded.max_hardware_items
-    ''', (merchant_id, spend_cap_inr, max_hardware_items))
+    ''', (merchant_id, spend_cap_inr, escalation_cap_inr, max_hardware_items, hash_val))
     conn.commit()
     conn.close()
 
@@ -220,6 +249,74 @@ def purge_customer_pii(session_id: str) -> int:
     conn.commit()
     conn.close()
     return rows_affected
+
+def get_transaction_velocity(session_id: str) -> int:
+    """Returns number of transaction attempts in the last 60 seconds."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    # count GATING_CHECKs or AGENT_ACTIONs in last 60s
+    cursor.execute("SELECT timestamp FROM logs WHERE session_id = ? AND event_type = 'AGENT_ACTION' ORDER BY timestamp DESC LIMIT 10", (session_id,))
+    rows = cursor.fetchall()
+    conn.close()
+    
+    count = 0
+    now = datetime.utcnow()
+    for row in rows:
+        try:
+            ts = datetime.fromisoformat(row["timestamp"])
+            if (now - ts).total_seconds() < 60:
+                count += 1
+        except:
+            pass
+    return count
+
+def get_historical_average_amount(merchant_id: str) -> float:
+    """Returns the historical average APPROVED amount for a merchant."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT details FROM logs WHERE merchant_id = ? AND event_type = 'GATING_CHECK' AND status = 'APPROVED'", (merchant_id,))
+    rows = cursor.fetchall()
+    conn.close()
+    
+    total = 0
+    count = 0
+    for row in rows:
+        details = json.loads(row["details"])
+        cart = details.get("cart", [])
+        amount = sum(item.get("price_inr", 0) for item in cart)
+        total += amount
+        count += 1
+    
+    return total / count if count > 0 else 0.0
+
+def create_pending_approval(approval_id: str, session_id: str, merchant_id: str, cart_details: dict, amount: int):
+    conn = get_connection()
+    cursor = conn.cursor()
+    timestamp = datetime.utcnow().isoformat()
+    cursor.execute('''
+        INSERT INTO pending_approvals (approval_id, session_id, merchant_id, cart_details, amount, created_at, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    ''', (approval_id, session_id, merchant_id, json.dumps(cart_details), amount, timestamp, 'PENDING'))
+    conn.commit()
+    conn.close()
+
+def update_pending_approval(approval_id: str, status: str):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE pending_approvals SET status = ? WHERE approval_id = ?", (status, approval_id))
+    conn.commit()
+    conn.close()
+
+def get_pending_approvals(merchant_id: str = None) -> list:
+    conn = get_connection()
+    cursor = conn.cursor()
+    if merchant_id:
+        cursor.execute("SELECT * FROM pending_approvals WHERE status = 'PENDING' AND merchant_id = ?", (merchant_id,))
+    else:
+        cursor.execute("SELECT * FROM pending_approvals WHERE status = 'PENDING'")
+    rows = cursor.fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
 
 # Initialize DB when module is imported
 init_db()
