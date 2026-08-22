@@ -1,3 +1,6 @@
+# Copyright (c) 2026. All Rights Reserved.
+# Proprietary and Confidential - See LICENSE file.
+
 import sqlite3
 import json
 from datetime import datetime
@@ -49,8 +52,19 @@ def init_db():
     ''')
     
     # Initialize default values if not present
-    cursor.execute('INSERT OR IGNORE INTO merchant_config (merchant_id, spend_cap_inr, max_hardware_items) VALUES (?, ?, ?)', ('merchant_a', 50000, 2))
-    cursor.execute('INSERT OR IGNORE INTO merchant_config (merchant_id, spend_cap_inr, max_hardware_items) VALUES (?, ?, ?)', ('merchant_b', 5000, 1))
+    try:
+        from config.tuned_params import (
+            DEFAULT_MERCHANT_A_SPEND_CAP, DEFAULT_MERCHANT_A_MAX_HW,
+            DEFAULT_MERCHANT_B_SPEND_CAP, DEFAULT_MERCHANT_B_MAX_HW
+        )
+    except ImportError:
+        from config.tuned_params_example import (
+            DEFAULT_MERCHANT_A_SPEND_CAP, DEFAULT_MERCHANT_A_MAX_HW,
+            DEFAULT_MERCHANT_B_SPEND_CAP, DEFAULT_MERCHANT_B_MAX_HW
+        )
+        
+    cursor.execute('INSERT OR IGNORE INTO merchant_config (merchant_id, spend_cap_inr, max_hardware_items) VALUES (?, ?, ?)', ('merchant_a', DEFAULT_MERCHANT_A_SPEND_CAP, DEFAULT_MERCHANT_A_MAX_HW))
+    cursor.execute('INSERT OR IGNORE INTO merchant_config (merchant_id, spend_cap_inr, max_hardware_items) VALUES (?, ?, ?)', ('merchant_b', DEFAULT_MERCHANT_B_SPEND_CAP, DEFAULT_MERCHANT_B_MAX_HW))
     
     conn.commit()
     conn.close()

@@ -1,3 +1,6 @@
+# Copyright (c) 2026. All Rights Reserved.
+# Proprietary and Confidential - See LICENSE file.
+
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware

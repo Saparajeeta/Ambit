@@ -1,3 +1,6 @@
+# Copyright (c) 2026. All Rights Reserved.
+# Proprietary and Confidential - See LICENSE file.
+
 from typing import List, Dict, Tuple
 from audit.logger import get_merchant_config
 

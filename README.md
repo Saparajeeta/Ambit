@@ -59,3 +59,10 @@ When invoked, Ambit deletes the raw PII from the database. However, to maintain 
 
 ### PCI DSS Architecture
 Ambit never stores, transmits, or processes raw card or UPI credentials. All payment collection happens strictly on Razorpay's own PCI DSS Level 1 certified hosted checkout via Payment Links. This is a deliberate architectural decision to ensure the agent layer remains completely out of scope for PCI compliance.
+
+## Intellectual Property & Licensing
+
+This repository utilizes a dual configuration architecture to protect the proprietary nature of its intelligent agent behavior.
+- **`config/tuned_params.py`** contains the true, tuned system instructions, prompt designs, and gating thresholds that power Ambit. This file is strictly excluded from version control (`.gitignore`).
+- **`config/tuned_params.example.py`** provides a structural skeleton so that the application can be safely run and reviewed without exposing trade secrets.
+- **LICENSE**: This software is provided under an "All Rights Reserved" copyright for evaluation purposes only. Please see the `LICENSE` file for exact terms.

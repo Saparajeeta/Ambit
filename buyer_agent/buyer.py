@@ -1,3 +1,6 @@
+# Copyright (c) 2026. All Rights Reserved.
+# Proprietary and Confidential - See LICENSE file.
+
 import os
 import requests
 import json
@@ -45,17 +48,18 @@ class AIBuyer:
 
     def run_negotiation_loop(self, max_turns: int = 5):
         # Initial prompt
-        system_instruction = f"""
-        You are an autonomous AI procurement agent.
-        Your goal: {self.goal_description}
-        Your strict budget: ₹{self.budget_inr}
-        
-        You are talking to an AI sales agent. You must negotiate, find the right products, and ask them to checkout when you are ready.
-        If they say your request exceeds your budget or their limits, you must adjust your request or end the conversation.
-        
-        Respond with your exact next message to the sales agent. Keep it brief. 
-        """
-        
+        try:
+            from config.tuned_params import BUYER_SYSTEM_PROMPT
+        except ImportError:
+            BUYER_SYSTEM_PROMPT = """You are an AI procurement agent.
+            Goal: {goal_description}
+            Budget: {budget_inr}
+            Negotiate briefly."""
+            
+        system_instruction = BUYER_SYSTEM_PROMPT.format(
+            goal_description=self.goal_description,
+            budget_inr=self.budget_inr
+        )
         # Start the conversation
         initial_message = "Hello, I am looking to procure some items."
         
