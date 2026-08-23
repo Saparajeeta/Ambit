@@ -22,5 +22,10 @@ jobs:
         python -m pip install --upgrade pip
         pip install -r requirements.txt
     - name: Run Pytest Suite
+      env:
+        RAZORPAY_KEY_ID: rzp_test_dummy
+        RAZORPAY_KEY_SECRET: dummy_secret
+        GEMINI_API_KEY: dummy_gemini_key
+        ADMIN_TOKEN: test_admin_token
       run: |
         python -m pytest tests/
