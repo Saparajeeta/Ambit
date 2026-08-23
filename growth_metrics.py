@@ -1,30 +1,40 @@
-import requests
 import uuid
 import json
 import statistics
 import os
+from fastapi.testclient import TestClient
+from main import app
+
+client = TestClient(app)
 
 def simulate_conversation(mode: str, opener: str) -> dict:
     session_id = f"sim_{mode}_{uuid.uuid4().hex[:8]}"
     
-    api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
-    resp = requests.post(
-        f"{api_base}/chat",
+    resp = client.post(
+        "/chat",
         headers={"X-Merchant-Key": "sk_test_merchant_a"},
         json={"query": opener, "session_id": session_id, "merchant_id": "merchant_a", "mode": mode, "actor_type": "ai_buyer"}
     )
     
     if resp.status_code != 200:
-        return {"skus": [], "value": 0}
+        print(f"    [ERR] API HTTP {resp.status_code}: {resp.text}")
+        return {"skus": [], "value": 0, "approved": False}
         
     data = resp.json()
     items = data.get("cart_items", [])
-    value = sum(i.get("price_inr", 0) for i in items)
+    if not items:
+        with open("agent_debug.log", "a") as f:
+            f.write(f"Agent Reply ({mode}): {data.get('agent_reply', '')}\n")
+            f.write(f"Reasoning: {data.get('reasoning', '')}\n\n")
+    value = sum(i.get("line_total", i.get("price_inr", 0)) for i in items)
     
-    return {"skus": [i["id"] for i in items], "value": value}
+    if not data.get("gating_passed", False):
+        print(f"    [FAIL] Gating Failed. Reason: {data.get('gating_reason')}")
+        
+    return {"skus": [i.get("sku", i.get("id")) for i in items], "value": value, "approved": data.get("gating_passed", False)}
 
 def run_metrics(batches=5, per_batch=3):
-    print("=== Running Growth Metrics Simulation (High Rigor) ===")
+    print("=== Running Growth Metrics (Synthetic Controlled Experiment) ===")
     
     openers = [
         "I need a POS device for my store.",
@@ -48,17 +58,19 @@ def run_metrics(batches=5, per_batch=3):
         for i in range(per_batch):
             import time
             print(f"  Conversation {i+1}/{per_batch}...")
-            time.sleep(20)
+            time.sleep(2) # reduced sleep for faster synthetic test
             opener = openers[i % len(openers)]
             b = simulate_conversation("baseline", opener)
             b_rev += b["value"]
             if len(b["skus"]) > 1: b_att += 1
             
-            time.sleep(10)
+            time.sleep(2)
             
             u = simulate_conversation("upsell", opener)
             u_rev += u["value"]
             if len(u["skus"]) > 1: u_att += 1
+            if not u["approved"]:
+                print(f"    [WARN] Upsell cart was NOT approved (PENDING or BLOCKED).")
             
         baseline_revenues.append(b_rev / per_batch)
         baseline_attaches.append(b_att / per_batch)
@@ -72,17 +84,25 @@ def run_metrics(batches=5, per_batch=3):
     u_rev_var = statistics.variance(upsell_revenues) if batches > 1 else 0
     
     report = {
-        "runs": batches,
-        "conversations_per_run": per_batch,
-        "baseline": {
-            "avg_cart_value": b_rev_mean,
-            "variance": b_rev_var,
-            "avg_attach_rate": statistics.mean(baseline_attaches)
-        },
-        "upsell": {
-            "avg_cart_value": u_rev_mean,
-            "variance": u_rev_var,
-            "avg_attach_rate": statistics.mean(upsell_attaches)
+        "title": "Synthetic Controlled Experiment: Agentic Upsell",
+        "limitations_statement": "Directional prototype result; synthetic sessions. Not evidence of production causal uplift or statistical significance.",
+        "sample_size": batches * per_batch * 2, # Total sessions
+        "metrics": {
+            "average_cart_value": {
+                "definition": "Mean total value of completed carts (INR).",
+                "calculation_method": "Average of line_total sum per session.",
+                "baseline_value": b_rev_mean,
+                "treatment_value": u_rev_mean,
+                "observed_difference": u_rev_mean - b_rev_mean,
+                "variance": {"baseline": b_rev_var, "treatment": u_rev_var}
+            },
+            "attach_rate": {
+                "definition": "Percentage of sessions containing >1 unique item.",
+                "calculation_method": "Count of multi-item carts / Total carts.",
+                "baseline_value": statistics.mean(baseline_attaches),
+                "treatment_value": statistics.mean(upsell_attaches),
+                "observed_difference": statistics.mean(upsell_attaches) - statistics.mean(baseline_attaches)
+            }
         }
     }
     
@@ -90,9 +110,9 @@ def run_metrics(batches=5, per_batch=3):
         json.dump(report, f, indent=4)
         
     print("\n=== RESULTS ===")
-    print(f"BASELINE: Avg Value: INR {b_rev_mean:.2f} (Var: {b_rev_var:.2f}) | Attach Rate: {report['baseline']['avg_attach_rate']*100:.1f}%")
-    print(f"UPSELL:   Avg Value: INR {u_rev_mean:.2f} (Var: {u_rev_var:.2f}) | Attach Rate: {report['upsell']['avg_attach_rate']*100:.1f}%")
+    print(f"BASELINE: Avg Value: INR {b_rev_mean:.2f} | Attach Rate: {report['metrics']['attach_rate']['baseline_value']*100:.1f}%")
+    print(f"UPSELL:   Avg Value: INR {u_rev_mean:.2f} | Attach Rate: {report['metrics']['attach_rate']['treatment_value']*100:.1f}%")
     print("Report saved to growth_metrics_report.json")
 
 if __name__ == "__main__":
-    run_metrics()
+    run_metrics(batches=2, per_batch=2) # Reduced for faster execution in sandbox

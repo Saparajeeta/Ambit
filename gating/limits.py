@@ -1,24 +1,63 @@
 # Copyright (c) 2026. All Rights Reserved.
 # Proprietary and Confidential - See LICENSE file.
 
-from typing import List, Dict, Tuple
+from typing import List, Dict, Tuple, Any
 from audit.logger import get_merchant_config, get_transaction_velocity, get_historical_average_amount
 from trust.ledger import get_effective_trust_score
 
-def check_cart_limits(cart_items: List[Dict], merchant_id: str = "merchant_a", session_id: str = "", agent_id: str = "") -> Tuple[str, str]:
+def check_intent_drift(intent: Dict[str, Any], cart_items: List[Dict], total_spend: int, mode: str = "baseline") -> Tuple[bool, str, str]:
+    """
+    Checks if the proposed cart drifts significantly from the inferred user intent.
+    Returns (has_drift, drift_reason, risk_level)
+    """
+    if not intent:
+        return False, "", "LOW"
+        
+    category = intent.get("category", "").lower()
+    max_amount = intent.get("max_amount")
+    max_amount = float(max_amount) if max_amount is not None else 0.0
+    
+    # Check category drift
+    if category and category != "none" and category != "general":
+        if mode == "upsell":
+            # In upsell mode, just verify the primary item exists in the cart
+            has_primary = any(item.get("category", "").lower() == category for item in cart_items)
+            if not has_primary:
+                return True, f"Intent category was '{category}', but primary item missing from cart.", "MEDIUM"
+            
+            # Amount drift: only check the primary items against the budget
+            primary_total = sum(item.get("line_total", 0) for item in cart_items if item.get("category", "").lower() == category)
+            if max_amount > 0 and primary_total > (max_amount * 1.10):
+                return True, f"Primary item total ₹{primary_total} exceeds stated intent max amount of ₹{max_amount} by >10%.", "MEDIUM"
+            return False, "", "LOW"
+        else:
+            for item in cart_items:
+                item_cat = item.get("category", "").lower()
+                if item_cat and item_cat != category:
+                    return True, f"Intent category was '{category}', but cart contains '{item_cat}'.", "MEDIUM"
+                
+    # Check amount drift (10% tolerance) for baseline/non-upsell
+    if max_amount > 0 and total_spend > (max_amount * 1.10):
+        return True, f"Cart total ₹{total_spend} exceeds stated intent max amount of ₹{max_amount} by >10%.", "MEDIUM"
+        
+    return False, "", "LOW"
+
+def check_cart_limits(cart_items: List[Dict], merchant_id: str = "merchant_a", session_id: str = "", agent_id: str = "", intent: Dict[str, Any] = None, mode: str = "baseline") -> Tuple[str, str, List[str]]:
     """
     Checks a cart against dynamic business limits from the database for the given merchant.
-    Returns (status, "Reason...") where status is 'APPROVED', 'PENDING_APPROVAL', or 'BLOCKED'.
+    Returns (status, "Reason...", decision_trace_list)
+    where status is 'APPROVED', 'PENDING_APPROVAL', or 'BLOCKED'.
     """
-    # [SECURITY BOUNDARY]: The AI agent NEVER writes to merchant_config. 
-    # This gating layer ONLY READS limits from the DB.
+    trace = []
     
     if not cart_items:
-        return "BLOCKED", "Cart is empty."
+        trace.append("[FAIL] Empty Cart")
+        return "BLOCKED", "Cart is empty.", trace
         
     config = get_merchant_config(merchant_id)
     if not config:
-        return "BLOCKED", f"Configuration not found for merchant {merchant_id}. Failsafe: Blocked."
+        trace.append("[FAIL] Missing merchant configuration")
+        return "BLOCKED", f"Configuration not found for merchant {merchant_id}. Failsafe: Blocked.", trace
         
     spend_cap_floor = config.get("spend_cap_floor_inr", 0)
     spend_cap_ceiling = config.get("spend_cap_ceiling_inr", 0)
@@ -26,39 +65,91 @@ def check_cart_limits(cart_items: List[Dict], merchant_id: str = "merchant_a", s
     escalation_ceiling = config.get("escalation_ceiling_inr", 0)
     max_hardware_items = config.get("max_hardware_items", 0)
 
-    # Calculate effective caps based on trust score
-    trust_score = get_effective_trust_score(agent_id, merchant_id) if agent_id else 50.0
+    # Trust Score Check
+    score_result = get_effective_trust_score(agent_id, merchant_id) if agent_id else (50.0, ["[PASS] No agent identity - using default trust (50)"])
+    if isinstance(score_result, tuple):
+        trust_score, trust_trace = score_result
+        trace.extend(trust_trace)
+    else:
+        trust_score = score_result
+        
     scale_factor = trust_score / 100.0
     
     spend_cap_inr = int(spend_cap_floor + (spend_cap_ceiling - spend_cap_floor) * scale_factor)
     escalation_cap_inr = int(escalation_floor + (escalation_ceiling - escalation_floor) * scale_factor)
 
+    trace.append(f"[INFO] Applied Spend Cap: ₹{spend_cap_inr}, Escalation Cap: ₹{escalation_cap_inr}")
+
+    # Initialize Risk Level
+    risk_level = "LOW"
+    risk_reasons = []
+
     # 1. Fraud Signal: Velocity Check
     velocity = get_transaction_velocity(session_id)
     if velocity > 3:
-        return "BLOCKED", f"High transaction velocity detected ({velocity} attempts in 60s). Failsafe: Blocked."
+        risk_level = "CRITICAL"
+        risk_reasons.append(f"VELOCITY_ANOMALY: {velocity} attempts in 60s")
 
     # 1.5 Defensive Check: Max Items
     if len(cart_items) > 50:
-        return "BLOCKED", f"Cart contains {len(cart_items)} items, exceeding the defensive limit of 50."
+        risk_level = "HIGH"
+        risk_reasons.append(f"DEFENSIVE_LIMIT: {len(cart_items)} items > 50")
 
     # 2. Basic Category Limits
-    hardware_count = sum(1 for item in cart_items if item.get("category") == "hardware")
+    hardware_count = sum(item.get("quantity", 1) for item in cart_items if item.get("category") == "hardware")
     if hardware_count > max_hardware_items:
-        return "BLOCKED", f"Cart contains {hardware_count} hardware items, which exceeds the limit of {max_hardware_items} per transaction."
+        risk_level = "HIGH"
+        risk_reasons.append(f"POLICY_VIOLATION: {hardware_count} hardware items exceeds {max_hardware_items}")
 
-    # 3. Spend Caps & Escalation (3-State Workflow)
-    total_spend = sum(item.get("price_inr", 0) for item in cart_items)
+    # 3. Spend Caps & Anomaly
+    total_spend = sum(item.get("line_total", 0) for item in cart_items)
     
-    # Fraud Signal: Amount Anomaly
     hist_avg = get_historical_average_amount(merchant_id)
-    anomaly_flag = ""
     if hist_avg > 0 and total_spend > (hist_avg * 5):
-        anomaly_flag = f" [WARNING: Amount is >5x historical average of ₹{hist_avg:.2f}]"
-    
-    if total_spend > escalation_cap_inr:
-        return "BLOCKED", f"Cart total ₹{total_spend} exceeds the maximum escalation cap of ₹{escalation_cap_inr}."
-    elif total_spend > spend_cap_inr:
-        return "PENDING_APPROVAL", f"Cart total ₹{total_spend} exceeds auto-approve cap of ₹{spend_cap_inr} but is within escalation limits. Routing for manager sign-off.{anomaly_flag}"
+        if risk_level in ["LOW", "MEDIUM"]:
+            risk_level = "MEDIUM"
+        risk_reasons.append(f"AMOUNT_OUTLIER: >5x historical avg of ₹{hist_avg:.2f}")
+        
+    # 4. Intent Drift
+    if intent:
+        has_drift, drift_reason, drift_risk = check_intent_drift(intent, cart_items, total_spend, mode)
+        if has_drift:
+            if risk_level == "LOW":
+                risk_level = drift_risk
+            risk_reasons.append(f"INTENT_DRIFT: {drift_reason}")
+            
+    # Trust level penalty
+    if trust_score < 30.0:
+        if risk_level == "LOW":
+            risk_level = "MEDIUM"
+        risk_reasons.append(f"LOW_TRUST_AGENT: score {trust_score:.1f}")
 
-    return "APPROVED", f"Cart approved. Within auto-approve spend and category limits.{anomaly_flag}"
+    trace.append(f"[RISK] Assessed Level: {risk_level}")
+    for reason in risk_reasons:
+        trace.append(f"[RISK REASON] {reason}")
+
+    # Map Risk Level to Action
+    if risk_level == "CRITICAL":
+        trace.append("[FAIL] Blocked due to CRITICAL risk.")
+        return "BLOCKED", f"Security Event: {', '.join(risk_reasons)}", trace
+    elif risk_level == "HIGH":
+        trace.append("[FAIL] Blocked due to HIGH risk.")
+        return "BLOCKED", f"Policy Violation: {', '.join(risk_reasons)}", trace
+
+    # Check limits
+    if total_spend > escalation_cap_inr:
+        trace.append(f"[FAIL] Blocked: Total ₹{total_spend} > Escalation Cap ₹{escalation_cap_inr}")
+        return "BLOCKED", f"Cart total ₹{total_spend} exceeds the maximum escalation cap of ₹{escalation_cap_inr}.", trace
+    elif total_spend > spend_cap_inr:
+        trace.append(f"[WARN] Pending Approval: Total ₹{total_spend} > Spend Cap ₹{spend_cap_inr}")
+        reason = f"Cart total ₹{total_spend} exceeds auto-approve cap of ₹{spend_cap_inr}."
+        if risk_reasons:
+            reason += f" Additional flags: {', '.join(risk_reasons)}"
+        return "PENDING_APPROVAL", reason, trace
+        
+    if risk_level == "MEDIUM":
+        trace.append(f"[WARN] Pending Approval forced due to MEDIUM risk.")
+        return "PENDING_APPROVAL", f"Manager review required due to risk factors: {', '.join(risk_reasons)}", trace
+
+    trace.append("[PASS] Cart approved. Within auto-approve limits and low risk.")
+    return "APPROVED", "Cart approved. Within auto-approve spend and category limits.", trace

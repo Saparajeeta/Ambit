@@ -54,6 +54,7 @@ def init_db():
             max_hardware_items INTEGER NOT NULL,
             network_trust_weight REAL NOT NULL DEFAULT 0.5,
             network_trust_enabled BOOLEAN NOT NULL DEFAULT 1,
+            capability_restriction_enabled BOOLEAN NOT NULL DEFAULT 0,
             api_key_hash TEXT NOT NULL
         )
     ''')
@@ -77,6 +78,7 @@ def init_db():
             clean_transactions INTEGER NOT NULL DEFAULT 0,
             blocked_attempts INTEGER NOT NULL DEFAULT 0,
             flagged_attempts INTEGER NOT NULL DEFAULT 0,
+            capabilities TEXT,
             first_seen_at TEXT NOT NULL,
             last_updated TEXT NOT NULL
         )
@@ -141,14 +143,14 @@ def init_db():
     
     cursor.execute('''
         INSERT OR IGNORE INTO merchant_config 
-        (merchant_id, spend_cap_floor_inr, spend_cap_ceiling_inr, escalation_floor_inr, escalation_ceiling_inr, max_hardware_items, network_trust_weight, network_trust_enabled, api_key_hash) 
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (merchant_id, spend_cap_floor_inr, spend_cap_ceiling_inr, escalation_floor_inr, escalation_ceiling_inr, max_hardware_items, network_trust_weight, network_trust_enabled, capability_restriction_enabled, api_key_hash) 
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
     ''', ('merchant_a', DEFAULT_MERCHANT_A_SPEND_FLOOR, DEFAULT_MERCHANT_A_SPEND_CEILING, DEFAULT_MERCHANT_A_ESCALATION_FLOOR, DEFAULT_MERCHANT_A_ESCALATION_CEILING, DEFAULT_MERCHANT_A_MAX_HW, DEFAULT_MERCHANT_A_NETWORK_TRUST_WEIGHT, DEFAULT_MERCHANT_A_NETWORK_TRUST_ENABLED, hash_a))
     
     cursor.execute('''
         INSERT OR IGNORE INTO merchant_config 
-        (merchant_id, spend_cap_floor_inr, spend_cap_ceiling_inr, escalation_floor_inr, escalation_ceiling_inr, max_hardware_items, network_trust_weight, network_trust_enabled, api_key_hash) 
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (merchant_id, spend_cap_floor_inr, spend_cap_ceiling_inr, escalation_floor_inr, escalation_ceiling_inr, max_hardware_items, network_trust_weight, network_trust_enabled, capability_restriction_enabled, api_key_hash) 
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
     ''', ('merchant_b', DEFAULT_MERCHANT_B_SPEND_FLOOR, DEFAULT_MERCHANT_B_SPEND_CEILING, DEFAULT_MERCHANT_B_ESCALATION_FLOOR, DEFAULT_MERCHANT_B_ESCALATION_CEILING, DEFAULT_MERCHANT_B_MAX_HW, DEFAULT_MERCHANT_B_NETWORK_TRUST_WEIGHT, DEFAULT_MERCHANT_B_NETWORK_TRUST_ENABLED, hash_b))
     
     conn.commit()
@@ -421,6 +423,16 @@ def archive_and_reset_db():
     cursor.execute("DELETE FROM chat_history")
     conn.commit()
     conn.close()
+
+def get_agent_capabilities(agent_id: str) -> list:
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT capabilities FROM agent_passport WHERE agent_id = ?", (agent_id,))
+    row = cursor.fetchone()
+    conn.close()
+    if not row or not row["capabilities"]:
+        return ["CAN_SEARCH", "CAN_PURCHASE"]
+    return json.loads(row["capabilities"])
 
 # Initialize DB when module is imported
 init_db()

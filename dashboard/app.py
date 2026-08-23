@@ -28,8 +28,12 @@ st.markdown("""
     /* Fix Sidebar text visibility in dark mode */
     [data-testid="stSidebar"] h1, 
     [data-testid="stSidebar"] h2, 
-    [data-testid="stSidebar"] h3 {
+    [data-testid="stSidebar"] h3,
+    [data-testid="stSidebar"] .stMarkdown p {
         color: #FFFFFF !important;
+    }
+    [data-testid="stSidebar"] {
+        background-color: #0B1F3A;
     }
 
     /* Cards */
@@ -94,16 +98,21 @@ def get_logs(merchant_id: str):
 
 with st.sidebar:
     st.image("https://razorpay.com/assets/razorpay-logo-white.svg", width=150)
-    st.title("Navigation")
+    st.title("Ambit (Phase 3)")
     
-    view_mode = st.radio("View", ["Transactions & Guardrails", "Agent Passport (Trust Ledger)"])
+    view_mode = st.radio("Select View:", ["Buyer / User View", "Merchant View", "Agent Passport View"])
     
     st.divider()
     
     st.title("Settings")
-    
     selected_merchant = st.selectbox("Active Merchant", ["merchant_a", "merchant_b"], help="Switch merchants to see dynamic routing and constraints.")
     
+    # Reset session if merchant changes
+    if "current_merchant" not in st.session_state or st.session_state.current_merchant != selected_merchant:
+        st.session_state.session_id = str(uuid.uuid4())
+        st.session_state.current_merchant = selected_merchant
+        st.session_state.chat_history = []
+        
     st.divider()
     
     with st.expander("Admin & Developer Tools", expanded=False):
@@ -115,7 +124,6 @@ with st.sidebar:
             submitted = st.form_submit_button("Reset All Demo Data", type="primary")
             
             if submitted:
-                import requests
                 api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
                 try:
                     resp = requests.post(f"{api_base}/admin/reset", headers={"X-Admin-Token": admin_token}, json={"confirmation": confirm_str})
@@ -128,164 +136,155 @@ with st.sidebar:
                         st.error(f"Reset failed: {resp.json().get('detail', 'Unknown error')}")
                 except Exception as e:
                     st.error(f"API Connection Error: {e}")
-        
-    st.divider()
-    st.title("Filters")
-    actor_filter = st.radio("View Actor Type", ["All", "Human", "AI Buyer"], help="Toggle between human interactions and the autonomous AI buyer demo.")
-    
-    # Reset session if merchant changes
-    if "current_merchant" not in st.session_state or st.session_state.current_merchant != selected_merchant:
-        st.session_state.session_id = str(uuid.uuid4())
-        st.session_state.current_merchant = selected_merchant
-        st.session_state.chat_history = []
-        
-    st.divider()
-    
-    st.title("Agentic Directory Lookup")
-    st.markdown("Check an agent's standing before engaging with it.")
-    lookup_agent_id = st.text_input("Enter Agent ID to lookup:")
-    if st.button("Check Directory", type="secondary"):
-        if lookup_agent_id:
-            try:
-                api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
-                dir_res = requests.get(f"{api_base}/directory/agent/{lookup_agent_id}")
-                if dir_res.status_code == 200:
-                    data = dir_res.json()
-                    st.json(data)
-                else:
-                    st.error("Could not fetch directory info.")
-            except Exception as e:
-                st.error("API Connection Error.")
-    
-    st.divider()
-    
-    st.title("Sales Agent Chat")
-    
-    # Render chat history bubbles
-    for msg in st.session_state.chat_history:
-        if msg["role"] == "user":
-            st.markdown(f'<div class="chat-bubble-user">{msg["content"]}</div>', unsafe_allow_html=True)
-        else:
-            st.markdown(f'<div class="chat-bubble-agent">{msg["content"]}</div>', unsafe_allow_html=True)
-            
-    user_query = st.chat_input("Ask for a product...")
-    if user_query:
-        st.session_state.chat_history.append({"role": "user", "content": user_query})
-        st.rerun()
 
-# Execute chat API call after rerun if user just submitted
-if len(st.session_state.chat_history) > 0 and st.session_state.chat_history[-1]["role"] == "user":
-    user_query = st.session_state.chat_history[-1]["content"]
-    with st.sidebar:
-        with st.spinner("Thinking..."):
-            try:
-                api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
-                merchant_key = os.environ.get("MERCHANT_A_KEY", "") if selected_merchant == "merchant_a" else os.environ.get("MERCHANT_B_KEY", "")
-                res = requests.post(
-                    f"{api_base}/chat",
-                    headers={"X-Merchant-Key": merchant_key},
-                    json={
-                        "session_id": st.session_state.session_id, 
-                        "query": user_query,
-                        "merchant_id": selected_merchant
-                    }
-                )
-                if res.status_code == 200:
-                    data = res.json()
-                    st.session_state.chat_history.append({"role": "agent", "content": data.get("agent_reply")})
-                    st.rerun()
-                else:
-                    st.error(f"Error: {res.status_code}")
-            except Exception as e:
-                st.error("Could not connect to FastAPI backend.")
+api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
 
-# --- MAIN DASHBOARD ---
-st.info("**What is this?** Ambit is a bounded agentic checkout system. The AI agent acts as a B2B sales assistant but cannot execute orders. Every cart is intercepted and evaluated by a strict Python gating layer enforcing immutable business rules (e.g., spend caps). This dashboard audits those decisions.")
-
-if view_mode == "Agent Passport (Trust Ledger)":
-    st.title("Agent Passport (UAP Simulation)")
-    st.markdown("This view demonstrates a central registry for AI agents, allowing portable trust across multiple merchants.")
+# --- VIEW: BUYER / USER ---
+if view_mode == "Buyer / User View":
+    st.title("Buyer / User View")
+    st.markdown("Interact with the Agentic Checkout assistant. Observe how intent is extracted and validated against business policies in real-time.")
     
-    conn = sqlite3.connect(DB_PATH)
-    passports = pd.read_sql_query("SELECT * FROM agent_passport", conn)
-    identities = pd.read_sql_query("SELECT * FROM agent_identities", conn)
-    configs = pd.read_sql_query("SELECT merchant_id, network_trust_weight, network_trust_enabled FROM merchant_config", conn)
-    conn.close()
+    col_chat, col_context = st.columns([6, 4])
     
-    if passports.empty:
-        st.write("No agents registered in the passport ledger yet.")
-    else:
-        st.subheader("Global Network Reputation")
-        st.dataframe(passports, hide_index=True)
+    with col_chat:
+        st.subheader("Sales Agent Chat")
         
-        st.divider()
-        st.subheader("Merchant-Local Identities")
-        
-        # Join with configs to show the weights
-        if not identities.empty:
-            merged = pd.merge(identities, configs, on="merchant_id", how="left")
-            st.dataframe(merged, hide_index=True)
-            
-            st.markdown("### How Effective Trust works:")
-            st.code("Effective Score = (Network Score * Network Weight) + (Local Score * (1 - Network Weight))")
-        else:
-            st.write("No local identities yet.")
-            
-else:
-    # --- PENDING APPROVALS PANEL ---
-    st.title("Pending Approvals")
-    st.markdown("Carts that exceeded auto-approve limits but are within escalation caps. Needs Manager Sign-off (UPI Circle Delegation).")
-    
-    api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
-    
-    with st.sidebar:
-        admin_token_approvals = st.text_input("Admin Token (For Approvals)", type="password", key="approvals_admin_token")
-    
-    admin_headers = {"x-admin-token": admin_token_approvals}
-    
-    try:
-        pend_res = requests.get(f"{api_base}/admin/pending-approvals", headers=admin_headers, params={"merchant_id": selected_merchant})
-        if pend_res.status_code == 200:
-            approvals = pend_res.json().get("approvals", [])
-            if not approvals:
-                st.write("No pending approvals at this time.")
+        for msg in st.session_state.chat_history:
+            if msg["role"] == "user":
+                st.markdown(f'<div class="chat-bubble-user">{msg["content"]}</div>', unsafe_allow_html=True)
             else:
-                for apprv in approvals:
-                    with st.container():
-                        st.markdown(f"**Approval ID:** `{apprv['approval_id']}` | **Amount:** ₹{apprv['amount']} | **Session:** `{apprv['session_id']}`")
-                        col_a, col_b, col_c = st.columns([1, 1, 8])
-                        with col_a:
-                            if st.button("Approve", key=f"app_{apprv['approval_id']}"):
-                                requests.post(f"{api_base}/admin/approve/{apprv['approval_id']}", headers=admin_headers)
-                                st.rerun()
-                        with col_b:
-                            if st.button("Reject", key=f"rej_{apprv['approval_id']}"):
-                                requests.post(f"{api_base}/admin/reject/{apprv['approval_id']}", headers=admin_headers)
-                                st.rerun()
-                        st.divider()
-    except Exception as e:
-        st.error("Could not fetch pending approvals.")
+                st.markdown(f'<div class="chat-bubble-agent">{msg["content"]}</div>', unsafe_allow_html=True)
+                
+        user_query = st.chat_input("Ask for a product (e.g. 'I need a POS device')...")
+        if user_query:
+            st.session_state.chat_history.append({"role": "user", "content": user_query})
+            st.rerun()
+
+    # Execute chat API call after rerun if user just submitted
+    if len(st.session_state.chat_history) > 0 and st.session_state.chat_history[-1]["role"] == "user":
+        user_query = st.session_state.chat_history[-1]["content"]
+        with col_context:
+            with st.spinner("Thinking & Gating..."):
+                try:
+                    merchant_key = os.environ.get("MERCHANT_A_KEY", "") if selected_merchant == "merchant_a" else os.environ.get("MERCHANT_B_KEY", "")
+                    res = requests.post(
+                        f"{api_base}/chat",
+                        headers={"X-Merchant-Key": merchant_key},
+                        json={
+                            "session_id": st.session_state.session_id, 
+                            "query": user_query,
+                            "merchant_id": selected_merchant
+                        }
+                    )
+                    if res.status_code == 200:
+                        data = res.json()
+                        st.session_state.chat_history.append({"role": "agent", "content": data.get("agent_reply")})
+                        st.session_state.last_intent = data.get("intent", {})
+                        st.session_state.last_cart = data.get("cart_items", [])
+                        st.session_state.last_trace = data.get("decision_trace", [])
+                        st.session_state.last_payment_url = data.get("payment_link_url", "")
+                        st.session_state.last_gating_passed = data.get("gating_passed", False)
+                        st.session_state.last_gating_reason = data.get("gating_reason", "")
+                        st.rerun()
+                    else:
+                        st.error(f"Error: {res.status_code} - {res.text}")
+                except Exception as e:
+                    st.error(f"Could not connect to FastAPI backend. {e}")
+
+    with col_context:
+        st.subheader("Checkout Context")
+        
+        if "last_intent" in st.session_state and st.session_state.last_intent:
+            with st.expander("🧠 Extracted Intent (Agent Core)", expanded=True):
+                st.json(st.session_state.last_intent)
+                
+        if "last_cart" in st.session_state and st.session_state.last_cart:
+            with st.expander("🛒 Proposed Cart", expanded=True):
+                st.table(pd.DataFrame(st.session_state.last_cart)[['sku', 'name', 'unit_price', 'quantity', 'line_total']])
+                
+        if "last_trace" in st.session_state and st.session_state.last_trace:
+            with st.expander("🛡️ Decision Trace (Phase 1 Checklist)", expanded=True):
+                for item in st.session_state.last_trace:
+                    if "[FAIL]" in item or "Risk:" in item and "CRITICAL" in item:
+                        st.error(item)
+                    elif "[WARN]" in item or "Risk:" in item and "HIGH" in item:
+                        st.warning(item)
+                    else:
+                        st.success(item)
+                        
+        if "last_payment_url" in st.session_state and st.session_state.last_payment_url:
+            st.markdown(f"**Gating Result:** {'✅ Approved' if st.session_state.last_gating_passed else '⚠️ Pending / Blocked'}")
+            st.markdown(f"*{st.session_state.last_gating_reason}*")
+            st.markdown(f"<a href='{api_base}{st.session_state.last_payment_url}' target='_blank' class='payment-btn'>Proceed to Next Step</a>", unsafe_allow_html=True)
+
+# --- VIEW: MERCHANT ---
+elif view_mode == "Merchant View":
+    st.title("Merchant Control Center")
+    st.markdown(f"**Active Merchant ID:** `{selected_merchant}`")
     
-    st.title("Transactions & Guardrails")
-    st.markdown(f"**Merchant ID:** `{selected_merchant}`")
+    col_score, col_queue = st.columns([1, 2])
     
+    with col_score:
+        st.subheader("Agent-Readiness Score")
+        st.caption("Heuristic evaluation of catalog suitability for Agentic Checkout.")
+        try:
+            r_res = requests.get(f"{api_base}/merchant/{selected_merchant}/readiness")
+            if r_res.status_code == 200:
+                r_data = r_res.json()
+                score = r_data.get('overall_readiness_score', 0)
+                st.metric("Catalog Readiness", f"{score}%")
+                st.write("**Breakdown:**")
+                st.json(r_data.get('breakdown', {}))
+            else:
+                st.warning("Readiness score unavailable.")
+        except:
+            st.warning("API offline.")
+            
+    with col_queue:
+        st.subheader("Pending Approvals")
+        st.caption("Carts exceeding auto-approve limits (requires human manager sign-off via UPI Circle).")
+        admin_token_approvals = st.text_input("Admin Token (For Approvals)", type="password", key="approvals_admin_token")
+        admin_headers = {"x-admin-token": admin_token_approvals}
+        try:
+            pend_res = requests.get(f"{api_base}/admin/pending-approvals", headers=admin_headers, params={"merchant_id": selected_merchant})
+            if pend_res.status_code == 200:
+                approvals = pend_res.json().get("approvals", [])
+                if not approvals:
+                    st.info("No pending approvals at this time.")
+                else:
+                    for apprv in approvals:
+                        with st.container():
+                            st.markdown(f"**Approval ID:** `{apprv['approval_id']}` | **Amount:** ₹{apprv['amount']} | **Session:** `{apprv['session_id']}`")
+                            col_a, col_b, col_c = st.columns([2, 2, 6])
+                            with col_a:
+                                if st.button("Approve", key=f"app_{apprv['approval_id']}", use_container_width=True):
+                                    requests.post(f"{api_base}/admin/approve/{apprv['approval_id']}", headers=admin_headers)
+                                    st.rerun()
+                            with col_b:
+                                if st.button("Reject", key=f"rej_{apprv['approval_id']}", use_container_width=True):
+                                    requests.post(f"{api_base}/admin/reject/{apprv['approval_id']}", headers=admin_headers)
+                                    st.rerun()
+                            st.divider()
+        except Exception as e:
+            st.error("Could not fetch pending approvals. Need valid Admin token.")
+
+    st.divider()
+    
+    st.subheader("Guardrails & Transactions Audit Trail")
     df = get_logs(selected_merchant)
     
-    if actor_filter == "Human":
-        df = df[df['actor_type'] == 'human']
-    elif actor_filter == "AI Buyer":
-        df = df[df['actor_type'] == 'ai_buyer']
+    actor_filter = st.radio("View Actor Type", ["All", "Human", "AI Buyer"], help="Toggle between human interactions and the autonomous AI buyer demo.", horizontal=True)
+    if actor_filter == "Human": df = df[df['actor_type'] == 'human']
+    elif actor_filter == "AI Buyer": df = df[df['actor_type'] == 'ai_buyer']
     
     if df.empty:
-        st.info(f"No audit logs found for {selected_merchant}. Start chatting to generate data!")
+        st.info(f"No audit logs found for {selected_merchant}. Start chatting in Buyer View to generate data!")
     else:
-        # --- ANALYTICS ---
         df['timestamp'] = pd.to_datetime(df['timestamp'])
         
         col1, col2, col3 = st.columns([1, 1, 1])
-        
         with col1:
-            st.subheader("Transaction Volume", help="Timeline of all events in the system.")
+            st.caption("Transaction Volume")
             vol_chart = alt.Chart(df).mark_line(point=True, color="#2B6FF0").encode(
                 x=alt.X('timestamp:T', title='Time'),
                 y=alt.Y('count():Q', title='Events')
@@ -293,7 +292,7 @@ else:
             st.altair_chart(vol_chart, width="stretch")
             
         with col2:
-            st.subheader("Gating Status", help="Green = Approved by code. Red = Blocked by code limits.")
+            st.caption("Gating Status")
             gating_df = df[df['event_type'] == 'GATING_CHECK']
             if not gating_df.empty:
                 donut = alt.Chart(gating_df).mark_arc(innerRadius=50).encode(
@@ -302,11 +301,9 @@ else:
                     tooltip=['status', 'count()']
                 ).properties(height=250)
                 st.altair_chart(donut, width="stretch")
-            else:
-                st.write("No gating checks yet.")
                 
         with col3:
-            st.subheader("Block Reasons", help="Why did the code override the LLM's decision?")
+            st.caption("Block Reasons")
             blocked_df = df[(df['event_type'] == 'GATING_CHECK') & (df['status'] == 'BLOCKED')]
             if not blocked_df.empty:
                 bar = alt.Chart(blocked_df).mark_bar(color="#DC2626").encode(
@@ -315,14 +312,9 @@ else:
                     tooltip=['reason', 'count()']
                 ).properties(height=250)
                 st.altair_chart(bar, width="stretch")
-            else:
-                st.write("No blocks yet.")
-    
-        st.divider()
-        
-        # --- AUDIT FEED ---
-        st.subheader("Audit Feed")
-        
+            
+        # Audit Feed
+        st.subheader("Raw Audit Feed")
         webhook_events = df[df['event_type'] == 'WEBHOOK_EVENT']
         
         for _, row in df.iterrows():
@@ -334,7 +326,6 @@ else:
             elif status in ["BLOCKED", "FAILED"]: css_class += " blocked"
             elif status == "PENDING_APPROVAL": css_class += " pending"
             
-            # Build card HTML
             details_html = ""
             if event_type == "PAYMENT_ATTEMPT" and status == "SUCCESS":
                 details = json.loads(row['details'])
@@ -346,17 +337,22 @@ else:
                     webhook_rows = webhook_events[webhook_events['details'].str.contains(receipt_id, na=False)]
                     if not webhook_rows.empty:
                         latest_status = webhook_rows.iloc[0]['status']
-                        if latest_status == "SUCCESS":
-                            payment_status = "Paid ✅"
-                        elif latest_status == "FAILED":
-                            payment_status = "Failed ❌"
+                        if latest_status == "SUCCESS": payment_status = "Paid ✅"
+                        elif latest_status == "FAILED": payment_status = "Failed ❌"
                 
                 if payment_status == "Pending ⏳" and payment_link:
                     details_html = f"<br><span style='font-weight: 500;'>Payment:</span> {payment_status} <a href='{payment_link}' target='_blank' class='payment-btn' style='margin-left: 10px;'>Pay Now</a>"
                 else:
                     details_html = f"<br><span style='font-weight: 500;'>Payment:</span> {payment_status}"
+            elif event_type == "GATING_CHECK":
+                try:
+                    d = json.loads(row['details'])
+                    m = d.get('metrics', {})
+                    if m:
+                        details_html = f"<br><span style='color: #94A3B8; font-size: 0.85em;'>Latency: {m.get('total_latency_ms', 0)}ms total | {m.get('llm_latency_ms', 0)}ms LLM | {m.get('gating_latency_ms', 0)}ms Gating</span>"
+                except:
+                    pass
                     
-            # Determine Icon
             icon = "💳"
             if event_type == 'AGENT_ACTION': icon = "🤖"
             elif event_type == 'GATING_CHECK': icon = "🛡️"
@@ -372,3 +368,50 @@ else:
                 {details_html}
             </div>
             """, unsafe_allow_html=True)
+
+
+# --- VIEW: AGENT PASSPORT ---
+elif view_mode == "Agent Passport View":
+    st.title("Agent Passport (Trust Ledger)")
+    st.markdown("This view demonstrates a central registry for AI agents, establishing cryptographic identity and portable trust across the network.")
+    
+    col_lookup, col_global = st.columns([1, 2])
+    
+    with col_lookup:
+        st.subheader("Agentic Directory Lookup")
+        lookup_agent_id = st.text_input("Enter Agent ID:")
+        if st.button("Lookup Agent"):
+            if lookup_agent_id:
+                try:
+                    dir_res = requests.get(f"{api_base}/directory/agent/{lookup_agent_id}")
+                    if dir_res.status_code == 200:
+                        st.json(dir_res.json())
+                    else:
+                        st.error("Agent not found in registry.")
+                except:
+                    st.error("API Connection Error.")
+                    
+    with col_global:
+        st.subheader("Global Network Reputation")
+        if os.path.exists(DB_PATH):
+            conn = sqlite3.connect(DB_PATH)
+            passports = pd.read_sql_query("SELECT * FROM agent_passport", conn)
+            identities = pd.read_sql_query("SELECT * FROM agent_identities", conn)
+            configs = pd.read_sql_query("SELECT merchant_id, network_trust_weight, network_trust_enabled FROM merchant_config", conn)
+            conn.close()
+            
+            if passports.empty:
+                st.info("No agents registered in the global passport ledger.")
+            else:
+                st.dataframe(passports, hide_index=True)
+                
+            st.divider()
+            st.subheader("Merchant-Local Trust Context")
+            if not identities.empty:
+                merged = pd.merge(identities, configs, on="merchant_id", how="left")
+                st.dataframe(merged, hide_index=True)
+                st.info("**Effective Trust Formula:** (Network Score * Network Weight) + (Local Score * (1 - Network Weight))")
+            else:
+                st.info("No local merchant identities found.")
+        else:
+            st.warning("Database unavailable.")

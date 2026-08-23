@@ -3,6 +3,9 @@ import uuid
 import time
 import os
 import json
+from dotenv import load_dotenv
+
+load_dotenv(override=True)
 
 def issue_mandate(api_base, agent_id, merchant_id):
     admin_token = os.environ.get("ADMIN_TOKEN", "super_secret_admin_token_123")

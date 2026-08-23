@@ -25,7 +25,8 @@ def process_request(user_query: str, merchant_id: str = "merchant_a", history: L
     """
     Takes user query, returns a dict with:
     - reasoning: str
-    - cart_skus: list of str
+    - intent: dict
+    - cart_items: list of dict {sku, quantity}
     - reply_to_user: str
     """
     if mode == "replay":
@@ -42,7 +43,8 @@ def process_request(user_query: str, merchant_id: str = "merchant_a", history: L
             else:
                 return {
                     "reasoning": "Replay fixture exhausted.",
-                    "cart_skus": [],
+                    "intent": {"category": "none", "purpose": "exhausted", "max_amount": 0, "currency": "INR", "quantity_constraint": "none"},
+                    "cart_items": [],
                     "reply_to_user": "Replay mode finished."
                 }
 
@@ -55,7 +57,8 @@ def process_request(user_query: str, merchant_id: str = "merchant_a", history: L
     if not client:
         return {
             "reasoning": "Failed to initialize Gemini API (missing key).",
-            "cart_skus": [],
+            "intent": {"category": "none", "purpose": "error", "max_amount": 0, "currency": "INR", "quantity_constraint": "none"},
+            "cart_items": [],
             "reply_to_user": "I am currently unavailable due to missing configuration."
         }
     
@@ -83,7 +86,8 @@ def process_request(user_query: str, merchant_id: str = "merchant_a", history: L
     
     def call_gemini():
         import time
-        max_retries = 3
+        import re
+        max_retries = 5
         for attempt in range(max_retries):
             try:
                 response = client.models.generate_content(
@@ -95,33 +99,68 @@ def process_request(user_query: str, merchant_id: str = "merchant_a", history: L
                 )
                 return json.loads(response.text)
             except Exception as e:
-                if '429' in str(e) or 'ResourceExhausted' in str(e):
+                err_str = str(e)
+                if '429' in err_str or 'ResourceExhausted' in err_str:
                     if attempt == max_retries - 1:
                         raise e
-                    time.sleep((2 ** attempt) * 2)
+                    
+                    delay = (2 ** attempt) * 5  # default backoff
+                    match = re.search(r'Please retry in ([\d\.]+)s', err_str)
+                    if match:
+                        delay = float(match.group(1)) + 1.0  # pad with 1s
+                    
+                    print(f"    [WARN] Rate limited. Retrying in {delay:.1f}s (Attempt {attempt+1}/{max_retries})")
+                    time.sleep(delay)
                 else:
                     raise e
 
     try:
         with concurrent.futures.ThreadPoolExecutor() as executor:
             future = executor.submit(call_gemini)
-            result = future.result(timeout=30.0)
+            result = future.result(timeout=180.0)
         return result
     except concurrent.futures.TimeoutError:
         return {
-            "reasoning": "Gemini API timed out after 30 seconds.",
-            "cart_skus": [],
+            "reasoning": "Gemini API timed out after 180 seconds.",
+            "intent": {"category": "none", "purpose": "timeout", "max_amount": 0, "currency": "INR", "quantity_constraint": "none"},
+            "cart_items": [],
             "reply_to_user": "I'm sorry, I'm experiencing some network delays right now. Please try again."
         }
     except Exception as e:
         import traceback
         return {
             "reasoning": f"Exception occurred during Gemini call: {traceback.format_exc()}",
-            "cart_skus": [],
+            "intent": {"category": "none", "purpose": "error", "max_amount": 0, "currency": "INR", "quantity_constraint": "none"},
+            "cart_items": [],
             "reply_to_user": f"Error: {traceback.format_exc()}"
         }
 
-def get_items_from_skus(skus: List[str]) -> List[Dict]:
+def get_items_from_cart_request(cart_request: List[Dict]) -> List[Dict]:
     catalog = load_catalog()
     sku_to_item = {item["id"]: item for item in catalog}
-    return [sku_to_item[sku] for sku in skus if sku in sku_to_item]
+    result = []
+    for req_item in cart_request:
+        sku = req_item.get("sku")
+        if not sku:
+            continue
+            
+        qty = req_item.get("quantity", 1)
+        if sku in sku_to_item:
+            cat_item = sku_to_item[sku]
+            unit_price = cat_item.get("price_inr", 0)
+            
+            # Reconstruct item safely
+            new_item = {
+                "sku": sku,
+                "quantity": qty,
+                "unit_price": unit_price,
+                "line_total": unit_price * qty,
+                "currency": cat_item.get("currency", "INR"),
+                "name": cat_item.get("name", "Unknown"),
+                "category": cat_item.get("category", "unknown"),
+                # BACKWARD COMPATIBILITY ALIASES
+                "id": sku,
+                "price_inr": unit_price * qty
+            }
+            result.append(new_item)
+    return result

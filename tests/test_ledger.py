@@ -22,19 +22,19 @@ def test_trust_deltas():
     
     # Initial score should be 50. CLEAN adds 2.
     update_trust_ledger(agent_id, "merchant_a", "CLEAN")
-    score = get_effective_trust_score(agent_id, "merchant_a")
+    score, _ = get_effective_trust_score(agent_id, "merchant_a")
     # For merchant A, weight is 0.5. Network + Local both start at 50, +2 = 52.
     # 52 * 0.5 + 52 * 0.5 = 52
     assert score == 52.0
     
     # FLAGGED subtracts 5 -> 47
     update_trust_ledger(agent_id, "merchant_a", "FLAGGED")
-    score = get_effective_trust_score(agent_id, "merchant_a")
+    score, _ = get_effective_trust_score(agent_id, "merchant_a")
     assert score == 47.0
     
     # BLOCKED subtracts 15 -> 32
     update_trust_ledger(agent_id, "merchant_a", "BLOCKED")
-    score = get_effective_trust_score(agent_id, "merchant_a")
+    score, _ = get_effective_trust_score(agent_id, "merchant_a")
     assert score == 32.0
 
 def test_trust_concurrency():
@@ -50,7 +50,7 @@ def test_trust_concurrency():
         concurrent.futures.wait(futures)
         
     # score should be 50 + (10 * 2) = 70
-    score = get_effective_trust_score(agent_id, "merchant_a")
+    score, _ = get_effective_trust_score(agent_id, "merchant_a")
     assert score == 70.0
 
 def test_pending_approval_trust_reconciliation():
@@ -64,7 +64,7 @@ def test_pending_approval_trust_reconciliation():
     session_id = f"sess_{uuid.uuid4().hex[:8]}"
     
     # Pre-condition: score is 50.0
-    score_before = get_effective_trust_score(agent_id, merchant_id)
+    score_before, _ = get_effective_trust_score(agent_id, merchant_id)
     assert score_before == 50.0
     
     # Create pending approval
@@ -73,7 +73,7 @@ def test_pending_approval_trust_reconciliation():
     create_pending_approval(approval_id, session_id, merchant_id, agent_id, [{"id": "sku1", "price_inr": 1000}], 1000)
     
     # Score should still be 50.0 (untouched during pending)
-    score_pending = get_effective_trust_score(agent_id, merchant_id)
+    score_pending, _ = get_effective_trust_score(agent_id, merchant_id)
     assert score_pending == 50.0
     
     # Admin approves
@@ -87,5 +87,5 @@ def test_pending_approval_trust_reconciliation():
     assert resp.status_code == 200
     
     # Score should now be 52.0 (CLEAN)
-    score_after = get_effective_trust_score(agent_id, merchant_id)
+    score_after, _ = get_effective_trust_score(agent_id, merchant_id)
     assert score_after == 52.0

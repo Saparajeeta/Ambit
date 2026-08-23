@@ -75,6 +75,7 @@ def run_eval():
             "mean_jaccard_similarity": total_jaccard / n,
             "total_queries": n
         },
+        "limitations": "These accuracy metrics represent a directional prototype result using a static set of ground truth queries. They reflect synthetic scenarios and do not guarantee equivalent real-world retrieval capabilities.",
         "details": results
     }
     

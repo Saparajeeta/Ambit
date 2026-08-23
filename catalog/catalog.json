@@ -6,7 +6,10 @@
         "category": "hardware",
         "stock": 500,
         "description": "Android-based smart POS terminal for accepting cards, UPI, and wallets in-store.",
-        "merchant_id": "merchant_a"
+        "merchant_id": "merchant_a",
+        "stock_quantity": 500,
+        "purchasable": true,
+        "currency": "INR"
     },
     {
         "id": "rzp_pos_mini",
@@ -15,7 +18,10 @@
         "category": "hardware",
         "stock": 1000,
         "description": "Compact, portable card reader that connects via Bluetooth to your smartphone.",
-        "merchant_id": "merchant_a"
+        "merchant_id": "merchant_a",
+        "stock_quantity": 1000,
+        "purchasable": true,
+        "currency": "INR"
     },
     {
         "id": "rzp_magic_checkout_annual",
@@ -24,7 +30,10 @@
         "category": "software_subscription",
         "stock": 9999,
         "description": "1-Click checkout experience for D2C brands. Boosts conversion rates and reduces RTO.",
-        "merchant_id": "merchant_a"
+        "merchant_id": "merchant_a",
+        "stock_quantity": 9999,
+        "purchasable": true,
+        "currency": "INR"
     },
     {
         "id": "rzpx_payroll_pro",
@@ -33,7 +42,10 @@
         "category": "software_subscription",
         "stock": 9999,
         "description": "Automated payroll processing, compliance (TDS, PF, PT, ESIC), and direct salary disbursals.",
-        "merchant_id": "merchant_a"
+        "merchant_id": "merchant_a",
+        "stock_quantity": 9999,
+        "purchasable": true,
+        "currency": "INR"
     },
     {
         "id": "rzp_payment_gateway_setup",
@@ -42,7 +54,10 @@
         "category": "service",
         "stock": 100,
         "description": "Dedicated technical support for custom integration of Razorpay Payment Gateway.",
-        "merchant_id": "merchant_a"
+        "merchant_id": "merchant_a",
+        "stock_quantity": 100,
+        "purchasable": true,
+        "currency": "INR"
     },
     {
         "id": "rzpx_corporate_card_activation",
@@ -51,7 +66,10 @@
         "category": "banking",
         "stock": 500,
         "description": "Activation fee for RazorpayX Corporate Credit Card with dynamic limits.",
-        "merchant_id": "merchant_b"
+        "merchant_id": "merchant_b",
+        "stock_quantity": 500,
+        "purchasable": true,
+        "currency": "INR"
     },
     {
         "id": "rzp_subscription_engine",
@@ -60,7 +78,10 @@
         "category": "software_subscription",
         "stock": 9999,
         "description": "Manage recurring billing, automated retries, and invoice generation for SaaS businesses.",
-        "merchant_id": "merchant_b"
+        "merchant_id": "merchant_b",
+        "stock_quantity": 9999,
+        "purchasable": true,
+        "currency": "INR"
     },
     {
         "id": "rzp_soundbox",
@@ -69,7 +90,10 @@
         "category": "hardware",
         "stock": 2500,
         "description": "Instant audio confirmation for UPI payments received in-store.",
-        "merchant_id": "merchant_b"
+        "merchant_id": "merchant_b",
+        "stock_quantity": 2500,
+        "purchasable": true,
+        "currency": "INR"
     },
     {
         "id": "rzp_api_load_testing",
@@ -78,7 +102,10 @@
         "category": "service",
         "stock": 50,
         "description": "Expert review and optimization of your backend API calls to Razorpay systems.",
-        "merchant_id": "merchant_b"
+        "merchant_id": "merchant_b",
+        "stock_quantity": 50,
+        "purchasable": true,
+        "currency": "INR"
     },
     {
         "id": "rzpx_vendor_payments",
@@ -87,6 +114,9 @@
         "category": "software_subscription",
         "stock": 9999,
         "description": "Automate invoice processing and bulk vendor payouts via NEFT/RTGS/IMPS.",
-        "merchant_id": "merchant_b"
+        "merchant_id": "merchant_b",
+        "stock_quantity": 9999,
+        "purchasable": true,
+        "currency": "INR"
     }
 ]

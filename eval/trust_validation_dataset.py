@@ -25,7 +25,7 @@ def run_eval():
             # Amount doesn't strictly matter for trust score increment, just the status
             update_trust_ledger(agent, merchant_id, "CLEAN")
         
-        final_score = get_effective_trust_score(agent, merchant_id)
+        final_score, _ = get_effective_trust_score(agent, merchant_id)
         trustworthy_scores.append(final_score)
         
     for agent in risky_agents:
@@ -39,7 +39,7 @@ def run_eval():
         for _ in range(2):
             update_trust_ledger(agent, merchant_id, "FLAGGED")
             
-        final_score = get_effective_trust_score(agent, merchant_id)
+        final_score, _ = get_effective_trust_score(agent, merchant_id)
         risky_scores.append(final_score)
         
     # Compute separation metrics

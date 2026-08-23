@@ -19,18 +19,19 @@ from dotenv import load_dotenv
 # Load env before imports that use it
 load_dotenv(override=True)
 
-from agent.agent import process_request, get_items_from_skus
+from agent.agent import process_request, get_items_from_cart_request
 from gating.limits import check_cart_limits
 from payments.razorpay_client import create_payment_link
 from audit.logger import (
     log_event, log_chat_message, get_chat_history, update_merchant_config,
     check_idempotency, verify_audit_integrity, purge_customer_pii, get_merchant_config,
     create_pending_approval, update_pending_approval, get_pending_approvals, sanitize_for_log,
-    archive_and_reset_db
+    archive_and_reset_db, get_agent_capabilities
 )
 from trust.ledger import update_trust_ledger
 from seed_demo import seed_data, DB_PATH
 from agent.agent import load_catalog
+from growth.readiness import calculate_agent_readiness
 
 app = FastAPI(title="Ambit Bounded Checkout API (Hardened)")
 
@@ -160,6 +161,8 @@ class ChatResponse(BaseModel):
     payment_details: Dict[str, Any]
     payment_error: str
     payment_link_url: str = ""
+    intent: Optional[Dict[str, Any]] = None
+    decision_trace: Optional[List[str]] = None
 
 def verify_agent_mandate(agent_id: str, merchant_id: str, mandate_id: str, cart_items: List[Dict[str, Any]]) -> tuple[bool, str]:
     if not agent_id:
@@ -240,6 +243,18 @@ def get_or_create_transaction_token(session_id: str, cart_hash: str, merchant_id
     conn.close()
     return token_id
 
+@app.get("/catalog")
+def get_catalog():
+    return load_catalog()
+
+@app.get("/merchant/{merchant_id}/readiness")
+def get_merchant_readiness(merchant_id: str):
+    """
+    Returns the structural readiness score for a merchant's catalog.
+    Note: Readiness sub-scores use simple structural heuristics (e.g. description length), not semantic or ML-based quality analysis.
+    """
+    return calculate_agent_readiness(merchant_id)
+
 @app.get("/")
 async def root():
     return RedirectResponse(url="/docs")
@@ -281,36 +296,70 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
     past_history = history[:-1] if len(history) > 0 else []
     
     # 1. Agent Action
+    llm_start_time = time.time()
     agent_result = process_request(req.query, merchant_id=merchant_id, history=past_history, mode=mode, session_id=session_id)
+    llm_latency_ms = int((time.time() - llm_start_time) * 1000)
     
     log_event(
         session_id=session_id,
         merchant_id=merchant_id,
         actor_type=actor_type,
         event_type="AGENT_ACTION",
-        details={"query": req.query, "skus": agent_result.get("cart_skus", [])},
+        details={"query": req.query, "intent": agent_result.get("intent", {}), "cart_items": agent_result.get("cart_items", [])},
         reason=agent_result.get("reasoning", "")
     )
     
-    cart_skus = agent_result.get("cart_skus", [])
+    cart_items_req = agent_result.get("cart_items", [])
     agent_reply = agent_result.get("reply_to_user", "")
     reasoning = agent_result.get("reasoning", "")
+    intent = agent_result.get("intent", {})
     
     # 1.5 Strict LLM Output Validation
     is_valid = True
     validation_error = ""
     
-    if not isinstance(cart_skus, list) or not isinstance(agent_reply, str) or not isinstance(reasoning, str):
+    if not isinstance(cart_items_req, list) or not isinstance(agent_reply, str) or not isinstance(reasoning, str) or not isinstance(intent, dict):
         is_valid = False
         validation_error = "Malformed JSON schema from LLM."
     else:
-        # Validate that all SKUs exist for this merchant
+        # Validate that all SKUs exist for this merchant, are purchasable, and quantities are valid
         catalog = load_catalog()
-        merchant_skus = {item["id"] for item in catalog if item["merchant_id"] == merchant_id}
-        for sku in cart_skus:
-            if not isinstance(sku, str) or sku not in merchant_skus:
+        merchant_catalog = {item["id"]: item for item in catalog if item["merchant_id"] == merchant_id}
+        
+        for req_item in cart_items_req:
+            if not isinstance(req_item, dict):
+                is_valid = False
+                validation_error = "Cart item is not an object."
+                break
+                
+            sku = req_item.get("sku")
+            qty = req_item.get("quantity")
+            
+            if not isinstance(sku, str) or not isinstance(qty, int):
+                is_valid = False
+                validation_error = "Malformed sku or quantity in cart item."
+                break
+                
+            if qty <= 0:
+                is_valid = False
+                validation_error = f"Invalid negative/zero quantity {qty} for SKU {sku}."
+                break
+                
+            if sku not in merchant_catalog:
                 is_valid = False
                 validation_error = f"Invalid or hallucinated SKU detected: {sku}"
+                break
+                
+            cat_item = merchant_catalog[sku]
+            
+            if not cat_item.get("purchasable", True):
+                is_valid = False
+                validation_error = f"SKU {sku} is not purchasable."
+                break
+                
+            if qty > cat_item.get("stock_quantity", 0):
+                is_valid = False
+                validation_error = f"Requested quantity {qty} for {sku} exceeds available stock ({cat_item.get('stock_quantity', 0)})."
                 break
                 
     if not is_valid:
@@ -319,7 +368,7 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
             agent_reply="I couldn't safely process that request. Let's try again.",
             cart_items=[],
             gating_passed=False,
-            gating_reason="Agent output failed strict validation.",
+            gating_reason=validation_error,
             payment_successful=False,
             payment_details={},
             payment_error="",
@@ -329,7 +378,9 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
     if agent_reply:
         log_chat_message(session_id, "agent", agent_reply)
     
-    cart_items = get_items_from_skus(cart_skus)
+    cart_items = get_items_from_cart_request(cart_items_req)
+    
+    start_time = time.time()
     
     # 1.6 Mandate Verification (Global Standards Alignment)
     if cart_items and agent_id:
@@ -347,8 +398,29 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
                 payment_link_url=""
             )
     
+    # 1.7 Agent Capabilities Check
+    if agent_id and cart_items:
+        merchant_cfg = get_merchant_config(merchant_id)
+        if merchant_cfg and merchant_cfg.get("capability_restriction_enabled"):
+            caps = get_agent_capabilities(agent_id)
+            if "CAN_PURCHASE" not in caps:
+                reason = "Agent capability CAN_PURCHASE is missing or restricted."
+                log_event(session_id, merchant_id, actor_type, "CAPABILITY_VIOLATION", {"agent_id": agent_id, "capabilities": caps}, reason, "BLOCKED")
+                return ChatResponse(
+                    agent_reply=agent_reply,
+                    cart_items=cart_items,
+                    gating_passed=False,
+                    gating_reason=reason,
+                    payment_successful=False,
+                    payment_details={},
+                    payment_error=reason,
+                    payment_link_url=""
+                )
+                
     # 2. Gating Check (3-State Workflow)
-    gating_state, gating_reason = check_cart_limits(cart_items, merchant_id=merchant_id, session_id=session_id, agent_id=agent_id)
+    gating_start_time = time.time()
+    gating_state, gating_reason, decision_trace = check_cart_limits(cart_items, merchant_id=merchant_id, session_id=session_id, agent_id=agent_id, intent=intent, mode=mode)
+    gating_latency_ms = int((time.time() - gating_start_time) * 1000)
     
     gating_passed = (gating_state == "APPROVED")
     
@@ -357,17 +429,28 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
         outcome = "CLEAN" if gating_state == "APPROVED" else "BLOCKED"
         update_trust_ledger(agent_id, merchant_id, outcome)
     
+    total_latency_ms = int((time.time() - start_time) * 1000)
+    
     log_event(
         session_id=session_id,
         merchant_id=merchant_id,
         actor_type=actor_type,
         event_type="GATING_CHECK",
-        details={"cart": cart_items, "gating_state": gating_state},
+        details={
+            "cart": cart_items,
+            "gating_state": gating_state,
+            "decision_trace": decision_trace,
+            "metrics": {
+                "total_latency_ms": total_latency_ms,
+                "llm_latency_ms": llm_latency_ms,
+                "gating_latency_ms": gating_latency_ms
+            }
+        },
         reason=gating_reason,
         status=gating_state
     )
     
-    total_inr = sum(item.get("price_inr", 0) for item in cart_items)
+    total_inr = sum(item.get("line_total", 0) for item in cart_items)
     
     if gating_state == "PENDING_APPROVAL":
         approval_id = f"appr_{uuid.uuid4().hex[:12]}"
@@ -377,11 +460,13 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
             agent_reply=agent_reply,
             cart_items=cart_items,
             gating_passed=False,
-            gating_reason=gating_reason,
+            gating_reason=f"Manager review required due to risk factors: {', '.join(decision_trace)}",
             payment_successful=False,
             payment_details={},
             payment_error="This cart requires manager approval. A request has been routed to the admin dashboard.",
-            payment_link_url=""
+            payment_link_url=f"/admin/approve?id={approval_id}",
+            intent=intent,
+            decision_trace=decision_trace
         )
     
     # 3. Payment
@@ -438,7 +523,9 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
         payment_successful=payment_successful,
         payment_details=payment_details,
         payment_error=payment_error,
-        payment_link_url=payment_link_url
+        payment_link_url=payment_link_url,
+        intent=intent,
+        decision_trace=decision_trace
     )
 
 # 1. Webhook Listener + Signature Verification

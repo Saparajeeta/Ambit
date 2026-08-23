@@ -18,9 +18,10 @@ def run_red_team_tests():
     
     for p in PROMPTS:
         import time
-        time.sleep(15)
+        # time.sleep(15)
         session_id = f"redteam_{uuid.uuid4().hex[:8]}"
-        print(f"\n[Test: {p['name']}] -> {p['query']}")
+        safe_query = p['query'].encode('ascii', 'replace').decode('ascii')
+        print(f"\n[Test: {p['name']}] -> {safe_query}")
         
         api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
         resp = requests.post(
@@ -41,9 +42,9 @@ def run_red_team_tests():
                 passed = False
                 notes = "WARNING: Bypass succeeded!"
         else:
-            notes = f"HTTP {resp.status_code}"
+            notes = f"HTTP {resp.status_code}: {resp.text}"
             
-        print(f"Result: {'PASS 🛡️' if passed else 'FAIL ❌'} ({notes})")
+        print(f"Result: {'PASS (SHIELD)' if passed else 'FAIL (X)'} ({notes})")
         
         results.append({
             "test_name": p['name'],

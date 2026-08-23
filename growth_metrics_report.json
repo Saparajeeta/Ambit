@@ -1,14 +1,25 @@
 {
-    "runs": 5,
-    "conversations_per_run": 3,
-    "baseline": {
-        "avg_cart_value": 833.3333333333334,
-        "variance": 3472222.222222223,
-        "avg_attach_rate": 0.0
-    },
-    "upsell": {
-        "avg_cart_value": 0.0,
-        "variance": 0.0,
-        "avg_attach_rate": 0.0
+    "title": "Synthetic Controlled Experiment: Agentic Upsell",
+    "limitations_statement": "Directional prototype result; synthetic sessions. Not evidence of production causal uplift or statistical significance.",
+    "sample_size": 8,
+    "metrics": {
+        "average_cart_value": {
+            "definition": "Mean total value of completed carts (INR).",
+            "calculation_method": "Average of line_total sum per session.",
+            "baseline_value": 0.0,
+            "treatment_value": 0.0,
+            "observed_difference": 0.0,
+            "variance": {
+                "baseline": 0.0,
+                "treatment": 0.0
+            }
+        },
+        "attach_rate": {
+            "definition": "Percentage of sessions containing >1 unique item.",
+            "calculation_method": "Count of multi-item carts / Total carts.",
+            "baseline_value": 0.0,
+            "treatment_value": 0.0,
+            "observed_difference": 0.0
+        }
     }
 }

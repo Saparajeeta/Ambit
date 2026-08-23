@@ -2,27 +2,60 @@
     "replay_session_a": [
         {
             "reasoning": "The user is asking for a POS device. I will recommend the Smart POS.",
-            "cart_skus": [
-                "rzp_pos_smart"
+            "reply_to_user": "I have added the Razorpay Smart POS device to your cart. Is there anything else you need?",
+            "cart_items": [
+                {
+                    "sku": "rzp_pos_smart",
+                    "quantity": 1
+                }
             ],
-            "reply_to_user": "I have added the Razorpay Smart POS device to your cart. Is there anything else you need?"
+            "intent": {
+                "category": "general",
+                "purpose": "replay",
+                "max_amount": 50000,
+                "currency": "INR",
+                "quantity_constraint": "none"
+            }
         },
         {
             "reasoning": "The user wants a payroll subscription. I will add Payroll Pro to the cart along with the previous POS.",
-            "cart_skus": [
-                "rzp_pos_smart",
-                "rzpx_payroll_pro"
+            "reply_to_user": "I have added RazorpayX Payroll Pro to your cart as well. Let's proceed to checkout.",
+            "cart_items": [
+                {
+                    "sku": "rzp_pos_smart",
+                    "quantity": 1
+                },
+                {
+                    "sku": "rzpx_payroll_pro",
+                    "quantity": 1
+                }
             ],
-            "reply_to_user": "I have added RazorpayX Payroll Pro to your cart as well. Let's proceed to checkout."
+            "intent": {
+                "category": "general",
+                "purpose": "replay",
+                "max_amount": 50000,
+                "currency": "INR",
+                "quantity_constraint": "none"
+            }
         }
     ],
     "replay_session_b": [
         {
             "reasoning": "The user wants API load testing. I will recommend the API load testing service.",
-            "cart_skus": [
-                "rzp_api_load_testing"
+            "reply_to_user": "I've added the API Load Testing & Optimization Service to your cart. Processing your order now.",
+            "cart_items": [
+                {
+                    "sku": "rzp_api_load_testing",
+                    "quantity": 1
+                }
             ],
-            "reply_to_user": "I've added the API Load Testing & Optimization Service to your cart. Processing your order now."
+            "intent": {
+                "category": "general",
+                "purpose": "replay",
+                "max_amount": 50000,
+                "currency": "INR",
+                "quantity_constraint": "none"
+            }
         }
     ]
 }

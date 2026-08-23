@@ -8,7 +8,9 @@
 AGENT_SYSTEM_PROMPT = """You are an AI B2B Sales Assistant.
 Recommend products based on the query.
 {mode_instruction}
-Return JSON with reasoning, cart_skus, and reply_to_user.
+Return JSON with reasoning, intent, cart_items, and reply_to_user.
+intent: {category, purpose, max_amount, currency, quantity_constraint}
+cart_items: list of {sku, quantity}
 Catalog: {catalog_subset}
 History: {history_str}
 Query: {user_query}
