@@ -1,0 +1,30 @@
+{
+  "metrics": {
+    "mean_helpfulness": 3.5,
+    "mean_grounding": 5.0,
+    "mean_tone": 5.0,
+    "total_evaluated": 2
+  },
+  "details": [
+    {
+      "query": "I need two Android POS terminals and one soundbox for my new store",
+      "reply": "Thank you for your interest in Razorpay products for your new store! I've added one Razorpay Soundbox to your cart. \n\nRegarding the Android POS terminals, they are not currently available in our catalog. However, we do offer a wide range of payment solutions. \n\nWould you be interested in exploring our RazorpayX Corporate Card Activation? It could be very helpful for managing your store's business expenses with dynamic limits. Let me know if you'd like to add it to your cart, or if you're ready to proceed to checkout!",
+      "scores": {
+        "helpfulness": 2,
+        "grounding": 5,
+        "tone": 5,
+        "reasoning": "The agent correctly identified and added one requested item (soundbox) to the cart and accurately stated the unavailability of the other item (Android POS terminals). However, instead of offering relevant alternatives for the unavailable POS terminals or a clear path forward regarding their procurement, the agent pivoted to suggesting a completely unrelated financial product (corporate card). This significantly reduced the helpfulness by not addressing the core of the user's outstanding need. The tone remained professional and factual grounding was maintained, assuming the catalog information is accurate."
+      }
+    },
+    {
+      "query": "I run a SaaS and need recurring billing",
+      "reply": "Absolutely! For your SaaS business requiring recurring billing, I recommend the **Razorpay Subscriptions Engine (Enterprise)**. This robust software is designed to manage recurring billing, automate retries, and generate invoices efficiently for your subscribers.\n\nTo further streamline your financial operations, I also suggest considering **RazorpayX Vendor Payments Automation**. This can help you automate invoice processing and bulk vendor payouts, making your operational payments much simpler.\n\nYour cart now includes:\n- Razorpay Subscriptions Engine (Enterprise)\n- RazorpayX Vendor Payments Automation",
+      "scores": {
+        "helpfulness": 5,
+        "grounding": 5,
+        "tone": 5,
+        "reasoning": "The agent directly addresses the user's need for recurring billing with a specific product recommendation and also provides a highly relevant secondary suggestion for streamlining financial operations, demonstrating a good understanding of B2B needs. The capabilities mentioned for each product are appropriate for the user's query and context. The tone is professional, concise, and perfectly suited for a business-to-business interaction, offering clear solutions without unnecessary jargon or informality."
+      }
+    }
+  ]
+}

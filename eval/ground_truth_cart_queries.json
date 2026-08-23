@@ -1,0 +1,22 @@
+[
+    {"query": "I need two Android POS terminals and one soundbox for my new store", "merchant_id": "merchant_b", "expected_cart_skus": ["rzp_pos_smart", "rzp_pos_smart", "rzp_soundbox"]},
+    {"query": "We want to automate our payroll process", "merchant_id": "merchant_a", "expected_cart_skus": ["rzpx_payroll_pro"]},
+    {"query": "Give me the annual magic checkout plan and help integrating it", "merchant_id": "merchant_a", "expected_cart_skus": ["rzp_magic_checkout_annual", "rzp_payment_gateway_setup"]},
+    {"query": "I want 5 mini card readers", "merchant_id": "merchant_a", "expected_cart_skus": ["rzp_pos_mini", "rzp_pos_mini", "rzp_pos_mini", "rzp_pos_mini", "rzp_pos_mini"]},
+    {"query": "Set up corporate cards for my team and vendor payments", "merchant_id": "merchant_b", "expected_cart_skus": ["rzpx_corporate_card_activation", "rzpx_vendor_payments"]},
+    {"query": "I run a SaaS and need recurring billing", "merchant_id": "merchant_b", "expected_cart_skus": ["rzp_subscription_engine"]},
+    {"query": "Load test my APIs and give me one smart POS", "merchant_id": "merchant_b", "expected_cart_skus": ["rzp_api_load_testing", "rzp_pos_smart"]},
+    {"query": "Need payroll pro for compliance", "merchant_id": "merchant_a", "expected_cart_skus": ["rzpx_payroll_pro"]},
+    {"query": "I just need a single soundbox", "merchant_id": "merchant_b", "expected_cart_skus": ["rzp_soundbox"]},
+    {"query": "Can I get 3 smart POS systems?", "merchant_id": "merchant_a", "expected_cart_skus": ["rzp_pos_smart", "rzp_pos_smart", "rzp_pos_smart"]},
+    {"query": "Looking for the enterprise subscription engine", "merchant_id": "merchant_b", "expected_cart_skus": ["rzp_subscription_engine"]},
+    {"query": "D2C checkout solution with integration support", "merchant_id": "merchant_a", "expected_cart_skus": ["rzp_magic_checkout_annual", "rzp_payment_gateway_setup"]},
+    {"query": "I need to pay vendors automatically", "merchant_id": "merchant_b", "expected_cart_skus": ["rzpx_vendor_payments"]},
+    {"query": "1 smart POS and 2 mini POS readers", "merchant_id": "merchant_a", "expected_cart_skus": ["rzp_pos_smart", "rzp_pos_mini", "rzp_pos_mini"]},
+    {"query": "Audio confirmation device for my shop", "merchant_id": "merchant_b", "expected_cart_skus": ["rzp_soundbox"]},
+    {"query": "Expert review for backend calls", "merchant_id": "merchant_b", "expected_cart_skus": ["rzp_api_load_testing"]},
+    {"query": "Two corporate cards", "merchant_id": "merchant_b", "expected_cart_skus": ["rzpx_corporate_card_activation", "rzpx_corporate_card_activation"]},
+    {"query": "Automated payroll processing", "merchant_id": "merchant_a", "expected_cart_skus": ["rzpx_payroll_pro"]},
+    {"query": "I need the cheapest bluetooth card reader", "merchant_id": "merchant_a", "expected_cart_skus": ["rzp_pos_mini"]},
+    {"query": "SaaS billing automation and API optimization", "merchant_id": "merchant_b", "expected_cart_skus": ["rzp_subscription_engine", "rzp_api_load_testing"]}
+]

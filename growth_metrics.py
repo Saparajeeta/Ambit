@@ -47,11 +47,14 @@ def run_metrics(batches=5, per_batch=3):
         
         for i in range(per_batch):
             import time
-            time.sleep(15)
+            print(f"  Conversation {i+1}/{per_batch}...")
+            time.sleep(20)
             opener = openers[i % len(openers)]
             b = simulate_conversation("baseline", opener)
             b_rev += b["value"]
             if len(b["skus"]) > 1: b_att += 1
+            
+            time.sleep(10)
             
             u = simulate_conversation("upsell", opener)
             u_rev += u["value"]
@@ -87,8 +90,8 @@ def run_metrics(batches=5, per_batch=3):
         json.dump(report, f, indent=4)
         
     print("\n=== RESULTS ===")
-    print(f"BASELINE: Avg Value: ₹{b_rev_mean:.2f} (Var: {b_rev_var:.2f}) | Attach Rate: {report['baseline']['avg_attach_rate']*100:.1f}%")
-    print(f"UPSELL:   Avg Value: ₹{u_rev_mean:.2f} (Var: {u_rev_var:.2f}) | Attach Rate: {report['upsell']['avg_attach_rate']*100:.1f}%")
+    print(f"BASELINE: Avg Value: INR {b_rev_mean:.2f} (Var: {b_rev_var:.2f}) | Attach Rate: {report['baseline']['avg_attach_rate']*100:.1f}%")
+    print(f"UPSELL:   Avg Value: INR {u_rev_mean:.2f} (Var: {u_rev_var:.2f}) | Attach Rate: {report['upsell']['avg_attach_rate']*100:.1f}%")
     print("Report saved to growth_metrics_report.json")
 
 if __name__ == "__main__":

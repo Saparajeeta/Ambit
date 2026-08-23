@@ -62,6 +62,7 @@ def init_db():
             approval_id TEXT PRIMARY KEY,
             session_id TEXT NOT NULL,
             merchant_id TEXT NOT NULL,
+            agent_id TEXT NOT NULL,
             cart_details TEXT NOT NULL,
             amount INTEGER NOT NULL,
             created_at TEXT NOT NULL,
@@ -89,6 +90,29 @@ def init_db():
             first_seen_at TEXT NOT NULL,
             last_updated TEXT NOT NULL,
             PRIMARY KEY (agent_id, merchant_id)
+        )
+    ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS agent_mandates (
+            mandate_id TEXT PRIMARY KEY,
+            agent_id TEXT NOT NULL,
+            merchant_id TEXT NOT NULL,
+            allowed_categories TEXT NOT NULL,
+            max_spend_inr INTEGER NOT NULL,
+            issued_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            signature TEXT NOT NULL
+        )
+    ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS transaction_tokens (
+            token_id TEXT PRIMARY KEY,
+            merchant_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            cart_hash TEXT NOT NULL,
+            amount_inr INTEGER NOT NULL,
+            expires_at TEXT NOT NULL,
+            used BOOLEAN NOT NULL DEFAULT 0
         )
     ''')
     
@@ -331,14 +355,14 @@ def get_historical_average_amount(merchant_id: str) -> float:
     
     return total / count if count > 0 else 0.0
 
-def create_pending_approval(approval_id: str, session_id: str, merchant_id: str, cart_details: dict, amount: int):
+def create_pending_approval(approval_id: str, session_id: str, merchant_id: str, agent_id: str, cart_details: dict, amount: int):
     conn = get_connection()
     cursor = conn.cursor()
     timestamp = datetime.utcnow().isoformat()
     cursor.execute('''
-        INSERT INTO pending_approvals (approval_id, session_id, merchant_id, cart_details, amount, created_at, status)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    ''', (approval_id, session_id, merchant_id, json.dumps(cart_details), amount, timestamp, 'PENDING'))
+        INSERT INTO pending_approvals (approval_id, session_id, merchant_id, agent_id, cart_details, amount, created_at, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (approval_id, session_id, merchant_id, agent_id, json.dumps(cart_details), amount, timestamp, 'PENDING'))
     conn.commit()
     conn.close()
 
@@ -348,6 +372,16 @@ def update_pending_approval(approval_id: str, status: str):
     cursor.execute("UPDATE pending_approvals SET status = ? WHERE approval_id = ?", (status, approval_id))
     conn.commit()
     conn.close()
+
+def get_pending_approval(approval_id: str) -> dict:
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM pending_approvals WHERE approval_id = ?", (approval_id,))
+    row = cursor.fetchone()
+    conn.close()
+    if row:
+        return dict(row)
+    return {}
 
 def get_pending_approvals(merchant_id: str = None) -> list:
     conn = get_connection()
@@ -381,6 +415,8 @@ def archive_and_reset_db():
     cursor.execute("DELETE FROM logs")
     cursor.execute("DELETE FROM agent_passport")
     cursor.execute("DELETE FROM agent_identities")
+    cursor.execute("DELETE FROM agent_mandates")
+    cursor.execute("DELETE FROM transaction_tokens")
     cursor.execute("DELETE FROM pending_approvals")
     cursor.execute("DELETE FROM chat_history")
     conn.commit()

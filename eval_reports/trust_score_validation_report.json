@@ -1,0 +1,52 @@
+{
+  "metrics": {
+    "trustworthy_group": {
+      "mean_score": 70.0,
+      "min": 70.0,
+      "max": 70.0
+    },
+    "risky_group": {
+      "mean_score": 22.0,
+      "min": 22.0,
+      "max": 22.0
+    },
+    "separation_gap": 48.0
+  },
+  "conclusion": "The deterministic scoring formula correctly separates the two designed behavior patterns.",
+  "details": {
+    "trustworthy_scores": [
+      70.0,
+      70.0,
+      70.0,
+      70.0,
+      70.0,
+      70.0,
+      70.0,
+      70.0,
+      70.0,
+      70.0,
+      70.0,
+      70.0,
+      70.0,
+      70.0,
+      70.0
+    ],
+    "risky_scores": [
+      22.0,
+      22.0,
+      22.0,
+      22.0,
+      22.0,
+      22.0,
+      22.0,
+      22.0,
+      22.0,
+      22.0,
+      22.0,
+      22.0,
+      22.0,
+      22.0,
+      22.0
+    ]
+  }
+}

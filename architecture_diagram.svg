@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" width="1200" height="700">
+  <defs>
+    <!-- Base styling -->
+    <style>
+      .box { rx: 8px; ry: 8px; stroke-width: 2px; }
+      .text-title { font-family: -apple-system, system-ui, sans-serif; font-size: 16px; font-weight: bold; fill: #ffffff; text-anchor: middle; }
+      .text-sub { font-family: -apple-system, system-ui, sans-serif; font-size: 12px; fill: #e2e8f0; text-anchor: middle; }
+      .line { fill: none; stroke-width: 3px; marker-end: url(#arrow); }
+      .line-approve { fill: none; stroke: #10b981; stroke-width: 3px; marker-end: url(#arrow-approve); }
+      .line-escalate { fill: none; stroke: #f59e0b; stroke-width: 3px; marker-end: url(#arrow-escalate); }
+      .line-block { fill: none; stroke: #ef4444; stroke-width: 3px; marker-end: url(#arrow-block); }
+      .line-feedback { fill: none; stroke: #a855f7; stroke-width: 3px; stroke-dasharray: 6,6; marker-end: url(#arrow-feedback); }
+      .label-text { font-family: -apple-system, system-ui, sans-serif; font-size: 14px; font-weight: bold; }
+    </style>
+    
+    <!-- Markers -->
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"/>
+    </marker>
+    <marker id="arrow-approve" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#10b981"/>
+    </marker>
+    <marker id="arrow-escalate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#f59e0b"/>
+    </marker>
+    <marker id="arrow-block" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#ef4444"/>
+    </marker>
+    <marker id="arrow-feedback" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#a855f7"/>
+    </marker>
+
+    <!-- Colors -->
+    <!-- Base: Razorpay Navy (#0B192C) -->
+    <!-- Secondary: Slate (#1e293b) -->
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="700" fill="#0f172a" />
+  
+  <text x="600" y="50" font-family="-apple-system, system-ui, sans-serif" font-size="24" font-weight="bold" fill="#ffffff" text-anchor="middle">Ambit: Agentic Commerce Architecture</text>
+
+  <!-- Level 1: Input -->
+  <rect class="box" x="50" y="300" width="160" height="80" fill="#1e293b" stroke="#334155" />
+  <text class="text-title" x="130" y="335">Human / AI Buyer</text>
+  <text class="text-sub" x="130" y="355">(Intent &amp; Cart Request)</text>
+
+  <path class="line" stroke="#94a3b8" d="M 210 340 L 260 340" />
+
+  <!-- Level 2: Agent Core -->
+  <rect class="box" x="260" y="300" width="160" height="80" fill="#1e293b" stroke="#334155" />
+  <text class="text-title" x="340" y="335">Agent Core</text>
+  <text class="text-sub" x="340" y="355">(LLM + RAG)</text>
+
+  <path class="line" stroke="#94a3b8" d="M 420 340 L 470 340" />
+
+  <!-- Level 3: Trust Primitives -->
+  <rect class="box" x="470" y="300" width="160" height="80" fill="#1e293b" stroke="#3b82f6" />
+  <text class="text-title" x="550" y="335">Signed Mandate</text>
+  <text class="text-sub" x="550" y="355">(Cryptographic Auth)</text>
+
+  <path class="line" stroke="#94a3b8" d="M 630 340 L 680 340" />
+
+  <!-- Level 4: Validation & Gating -->
+  <rect class="box" x="680" y="270" width="180" height="140" fill="#1e293b" stroke="#3b82f6" stroke-width="3" />
+  <text class="text-title" x="770" y="300">Gating Layer</text>
+  <text class="text-sub" x="770" y="325">Trust-Scaled Caps</text>
+  <text class="text-sub" x="770" y="345">Velocity Checks</text>
+  <text class="text-sub" x="770" y="365">Output Validator</text>
+  <text class="text-sub" x="770" y="385">(Code Disposes)</text>
+
+  <!-- Level 5: Outcomes -->
+  <!-- Approve Path -->
+  <path class="line-approve" d="M 860 300 Q 890 200 930 200" />
+  <text class="label-text" x="880" y="240" fill="#10b981">APPROVE</text>
+  
+  <rect class="box" x="930" y="160" width="220" height="80" fill="#1e293b" stroke="#10b981" />
+  <text class="text-title" x="1040" y="195">Payment Flow</text>
+  <text class="text-sub" x="1040" y="215">Scoped Token → Payment Link</text>
+
+  <!-- Escalate Path -->
+  <path class="line-escalate" d="M 860 340 L 930 340" />
+  <text class="label-text" x="875" y="330" fill="#f59e0b">ESCALATE</text>
+  
+  <rect class="box" x="930" y="300" width="220" height="80" fill="#1e293b" stroke="#f59e0b" />
+  <text class="text-title" x="1040" y="335">Admin Queue</text>
+  <text class="text-sub" x="1040" y="355">(Human-in-the-Loop)</text>
+
+  <!-- Block Path -->
+  <path class="line-block" d="M 860 380 Q 890 480 930 480" />
+  <text class="label-text" x="885" y="440" fill="#ef4444">BLOCK</text>
+
+  <rect class="box" x="930" y="440" width="220" height="80" fill="#1e293b" stroke="#ef4444" />
+  <text class="text-title" x="1040" y="475">Hard Reject</text>
+  <text class="text-sub" x="1040" y="495">(Mandate/Cap Violation)</text>
+
+  <!-- Audit Chain & Agent Passport Feedback Loop -->
+  <rect class="box" x="450" y="550" width="700" height="100" fill="#0f172a" stroke="#a855f7" stroke-dasharray="4,4" />
+  <text class="text-title" x="800" y="585">Immutable Audit Chain &amp; Agent Passport</text>
+  <text class="text-sub" x="800" y="615">Records all attempts (Approve, Block, Escalate). Dynamically adjusts Network Trust Score.</text>
+
+  <!-- Connections down to Audit Chain -->
+  <path class="line" stroke="#94a3b8" stroke-dasharray="4,4" d="M 1040 240 L 1040 550" />
+  <path class="line" stroke="#94a3b8" stroke-dasharray="4,4" d="M 1040 380 L 1040 550" />
+  <path class="line" stroke="#94a3b8" stroke-dasharray="4,4" d="M 1040 520 L 1040 550" />
+
+  <!-- The Purple Feedback Loop Arrow! -->
+  <path class="line-feedback" d="M 450 600 L 380 600 L 380 440 L 770 440 L 770 415" />
+  <text class="label-text" x="420" y="590" fill="#a855f7">Updates Limits</text>
+
+</svg>

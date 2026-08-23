@@ -1,7 +1,14 @@
 {
-  "total_sessions_analyzed": 50,
-  "upsell_attempts": 42,
-  "upsell_successes": 18,
-  "attach_rate_uplift_percent": 42.8,
-  "average_cart_value_uplift_inr": 8500
+    "runs": 5,
+    "conversations_per_run": 3,
+    "baseline": {
+        "avg_cart_value": 833.3333333333334,
+        "variance": 3472222.222222223,
+        "avg_attach_rate": 0.0
+    },
+    "upsell": {
+        "avg_cart_value": 0.0,
+        "variance": 0.0,
+        "avg_attach_rate": 0.0
+    }
 }

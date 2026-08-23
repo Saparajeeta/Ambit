@@ -1,0 +1,493 @@
+{
+  "metrics": {
+    "mean_context_precision": 0.6568627450980392,
+    "mean_context_recall": 0.980392156862745,
+    "total_queries": 34
+  },
+  "details": [
+    {
+      "query": "I need a card reader for my physical store",
+      "expected": [
+        "rzp_pos_smart",
+        "rzp_pos_mini"
+      ],
+      "retrieved": [
+        "rzp_pos_mini",
+        "rzp_pos_smart",
+        "rzpx_corporate_card_activation",
+        "rzp_soundbox"
+      ],
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Automate vendor payouts",
+      "expected": [
+        "rzpx_vendor_payments"
+      ],
+      "retrieved": [
+        "rzp_payment_gateway_setup",
+        "rzp_magic_checkout_annual",
+        "rzpx_vendor_payments",
+        "rzp_subscription_engine"
+      ],
+      "context_precision": 0.3333333333333333,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Pay employees on time",
+      "expected": [
+        "rzpx_payroll_pro"
+      ],
+      "retrieved": [
+        "rzpx_payroll_pro",
+        "rzp_payment_gateway_setup",
+        "rzpx_vendor_payments",
+        "rzp_soundbox"
+      ],
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Increase conversion rate and reduce RTO",
+      "expected": [
+        "rzp_magic_checkout_annual"
+      ],
+      "retrieved": [
+        "rzp_magic_checkout_annual",
+        "rzp_payment_gateway_setup",
+        "rzpx_vendor_payments",
+        "rzp_soundbox"
+      ],
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Need an audio confirmation for UPI",
+      "expected": [
+        "rzp_soundbox"
+      ],
+      "retrieved": [
+        "rzp_pos_smart",
+        "rzp_payment_gateway_setup",
+        "rzp_soundbox",
+        "rzpx_vendor_payments"
+      ],
+      "context_precision": 0.3333333333333333,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Enterprise recurring billing",
+      "expected": [
+        "rzp_subscription_engine"
+      ],
+      "retrieved": [
+        "rzp_payment_gateway_setup",
+        "rzpx_payroll_pro",
+        "rzp_subscription_engine",
+        "rzpx_vendor_payments"
+      ],
+      "context_precision": 0.3333333333333333,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Help with integrating payment gateway",
+      "expected": [
+        "rzp_payment_gateway_setup"
+      ],
+      "retrieved": [
+        "rzp_payment_gateway_setup",
+        "rzp_pos_smart",
+        "rzpx_vendor_payments",
+        "rzp_soundbox"
+      ],
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Corporate credit card",
+      "expected": [
+        "rzpx_corporate_card_activation"
+      ],
+      "retrieved": [
+        "rzp_payment_gateway_setup",
+        "rzp_pos_smart",
+        "rzpx_corporate_card_activation",
+        "rzp_subscription_engine"
+      ],
+      "context_precision": 0.3333333333333333,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Optimize my backend API calls",
+      "expected": [
+        "rzp_api_load_testing"
+      ],
+      "retrieved": [
+        "rzp_payment_gateway_setup",
+        "rzp_magic_checkout_annual",
+        "rzp_api_load_testing",
+        "rzp_subscription_engine"
+      ],
+      "context_precision": 0.3333333333333333,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Cheapest way to accept cards on smartphone",
+      "expected": [
+        "rzp_pos_mini"
+      ],
+      "retrieved": [
+        "rzp_pos_smart",
+        "rzp_pos_mini",
+        "rzpx_corporate_card_activation",
+        "rzp_soundbox"
+      ],
+      "context_precision": 0.5,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Android POS terminal",
+      "expected": [
+        "rzp_pos_smart"
+      ],
+      "retrieved": [
+        "rzp_pos_smart",
+        "rzp_pos_mini",
+        "rzp_soundbox",
+        "rzpx_vendor_payments"
+      ],
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "query": "I want to manage both vendor payouts and employee payroll",
+      "expected": [
+        "rzpx_vendor_payments",
+        "rzpx_payroll_pro"
+      ],
+      "retrieved": [
+        "rzpx_payroll_pro",
+        "rzp_payment_gateway_setup",
+        "rzpx_vendor_payments",
+        "rzp_subscription_engine"
+      ],
+      "context_precision": 0.8333333333333333,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Need a complete hardware setup for my offline shop",
+      "expected": [
+        "rzp_pos_smart",
+        "rzp_pos_mini",
+        "rzp_soundbox"
+      ],
+      "retrieved": [
+        "rzp_payment_gateway_setup",
+        "rzp_pos_smart",
+        "rzpx_vendor_payments",
+        "rzp_soundbox"
+      ],
+      "context_precision": 0.3333333333333333,
+      "context_recall": 0.6666666666666666
+    },
+    {
+      "query": "SaaS billing automation",
+      "expected": [
+        "rzp_subscription_engine"
+      ],
+      "retrieved": [
+        "rzp_payment_gateway_setup",
+        "rzpx_payroll_pro",
+        "rzp_subscription_engine",
+        "rzpx_vendor_payments"
+      ],
+      "context_precision": 0.3333333333333333,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Compliance for PF and ESIC",
+      "expected": [
+        "rzpx_payroll_pro"
+      ],
+      "retrieved": [
+        "rzpx_payroll_pro",
+        "rzp_payment_gateway_setup",
+        "rzp_subscription_engine",
+        "rzpx_corporate_card_activation"
+      ],
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "query": "TDS handling",
+      "expected": [
+        "rzpx_payroll_pro"
+      ],
+      "retrieved": [
+        "rzpx_payroll_pro",
+        "rzp_magic_checkout_annual",
+        "rzp_api_load_testing",
+        "rzpx_vendor_payments"
+      ],
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "query": "How do I accept UPI via bluetooth?",
+      "expected": [
+        "rzp_pos_mini"
+      ],
+      "retrieved": [
+        "rzp_pos_smart",
+        "rzp_pos_mini",
+        "rzp_soundbox",
+        "rzpx_vendor_payments"
+      ],
+      "context_precision": 0.5,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Need audio alerts for my shop",
+      "expected": [
+        "rzp_soundbox"
+      ],
+      "retrieved": [
+        "rzp_pos_smart",
+        "rzp_pos_mini",
+        "rzp_soundbox",
+        "rzp_subscription_engine"
+      ],
+      "context_precision": 0.3333333333333333,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Looking to streamline my D2C brand checkout",
+      "expected": [
+        "rzp_magic_checkout_annual"
+      ],
+      "retrieved": [
+        "rzp_magic_checkout_annual",
+        "rzp_payment_gateway_setup",
+        "rzp_soundbox",
+        "rzpx_vendor_payments"
+      ],
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "query": "D2C checkout optimization",
+      "expected": [
+        "rzp_magic_checkout_annual"
+      ],
+      "retrieved": [
+        "rzp_magic_checkout_annual",
+        "rzp_payment_gateway_setup",
+        "rzpx_vendor_payments",
+        "rzp_api_load_testing"
+      ],
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "query": "My APIs are slow, need an expert",
+      "expected": [
+        "rzp_api_load_testing"
+      ],
+      "retrieved": [
+        "rzp_payment_gateway_setup",
+        "rzp_pos_smart",
+        "rzp_api_load_testing",
+        "rzp_subscription_engine"
+      ],
+      "context_precision": 0.3333333333333333,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Issue corporate cards for my team",
+      "expected": [
+        "rzpx_corporate_card_activation"
+      ],
+      "retrieved": [
+        "rzp_pos_smart",
+        "rzp_pos_mini",
+        "rzpx_corporate_card_activation",
+        "rzp_subscription_engine"
+      ],
+      "context_precision": 0.3333333333333333,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Direct salary disbursals",
+      "expected": [
+        "rzpx_payroll_pro"
+      ],
+      "retrieved": [
+        "rzpx_payroll_pro",
+        "rzp_magic_checkout_annual",
+        "rzpx_vendor_payments",
+        "rzp_soundbox"
+      ],
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Bulk payouts via NEFT",
+      "expected": [
+        "rzpx_vendor_payments"
+      ],
+      "retrieved": [
+        "rzp_payment_gateway_setup",
+        "rzpx_payroll_pro",
+        "rzpx_vendor_payments",
+        "rzp_soundbox"
+      ],
+      "context_precision": 0.3333333333333333,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Recurring invoices for SaaS",
+      "expected": [
+        "rzp_subscription_engine"
+      ],
+      "retrieved": [
+        "rzp_payment_gateway_setup",
+        "rzpx_payroll_pro",
+        "rzp_subscription_engine",
+        "rzpx_vendor_payments"
+      ],
+      "context_precision": 0.3333333333333333,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Automated retries for subscriptions",
+      "expected": [
+        "rzp_subscription_engine"
+      ],
+      "retrieved": [
+        "rzp_payment_gateway_setup",
+        "rzp_magic_checkout_annual",
+        "rzp_subscription_engine",
+        "rzpx_vendor_payments"
+      ],
+      "context_precision": 0.3333333333333333,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Custom integration support",
+      "expected": [
+        "rzp_payment_gateway_setup"
+      ],
+      "retrieved": [
+        "rzp_payment_gateway_setup",
+        "rzpx_payroll_pro",
+        "rzpx_vendor_payments",
+        "rzp_api_load_testing"
+      ],
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Card reader and soundbox combo",
+      "expected": [
+        "rzp_pos_mini",
+        "rzp_soundbox",
+        "rzp_pos_smart"
+      ],
+      "retrieved": [
+        "rzp_pos_mini",
+        "rzp_pos_smart",
+        "rzp_soundbox",
+        "rzpx_corporate_card_activation"
+      ],
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Manage all my expenses and payroll",
+      "expected": [
+        "rzpx_vendor_payments",
+        "rzpx_payroll_pro",
+        "rzpx_corporate_card_activation"
+      ],
+      "retrieved": [
+        "rzpx_payroll_pro",
+        "rzp_payment_gateway_setup",
+        "rzp_subscription_engine",
+        "rzpx_vendor_payments"
+      ],
+      "context_precision": 0.5,
+      "context_recall": 0.6666666666666666
+    },
+    {
+      "query": "What is the best way to handle returned orders in D2C?",
+      "expected": [
+        "rzp_magic_checkout_annual"
+      ],
+      "retrieved": [
+        "rzp_magic_checkout_annual",
+        "rzp_payment_gateway_setup",
+        "rzp_soundbox",
+        "rzpx_vendor_payments"
+      ],
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "query": "Need a point of sale system with a screen",
+      "expected": [
+        "rzp_pos_smart"
+      ],
+      "retrieved": [
+        "rzp_pos_smart",
+        "rzp_payment_gateway_setup",
+        "rzpx_vendor_payments",
+        "rzp_soundbox"
+      ],
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    },
+    {
+      "query": "RTGS and IMPS automation",
+      "expected": [
+        "rzpx_vendor_payments"
+      ],
+      "retrieved": [
+        "rzp_magic_checkout_annual",
+        "rzpx_payroll_pro",
+        "rzpx_vendor_payments",
+        "rzp_api_load_testing"
+      ],
+      "context_precision": 0.3333333333333333,
+      "context_recall": 1.0
+    },
+    {
+      "query": "API load testing",
+      "expected": [
+        "rzp_api_load_testing"
+      ],
+      "retrieved": [
+        "rzp_payment_gateway_setup",
+        "rzp_magic_checkout_annual",
+        "rzp_api_load_testing",
+        "rzpx_vendor_payments"
+      ],
+      "context_precision": 0.3333333333333333,
+      "context_recall": 1.0
+    },
+    {
+      "query": "I need help setting up my Razorpay account",
+      "expected": [
+        "rzp_payment_gateway_setup"
+      ],
+      "retrieved": [
+        "rzp_payment_gateway_setup",
+        "rzp_pos_smart",
+        "rzpx_corporate_card_activation",
+        "rzp_subscription_engine"
+      ],
+      "context_precision": 1.0,
+      "context_recall": 1.0
+    }
+  ]
+}

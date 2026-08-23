@@ -15,10 +15,11 @@ def get_gemini_client():
     return genai.Client(api_key=api_key)
 
 class AIBuyer:
-    def __init__(self, session_id: str, merchant_id: str, budget_inr: int, goal_description: str, agent_id: str = ""):
+    def __init__(self, session_id: str, merchant_id: str, budget_inr: int, goal_description: str, agent_id: str = "", mandate_id: str = ""):
         self.session_id = session_id
         self.merchant_id = merchant_id
         self.agent_id = agent_id
+        self.mandate_id = mandate_id
         self.budget_inr = budget_inr
         self.goal_description = goal_description
         self.client = get_gemini_client()
@@ -38,6 +39,7 @@ class AIBuyer:
                 "merchant_id": self.merchant_id,
                 "actor_type": "ai_buyer",
                 "agent_id": self.agent_id,
+                "mandate_id": self.mandate_id,
                 "query": query
             }
         )

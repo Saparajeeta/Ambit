@@ -46,8 +46,10 @@ def process_request(user_query: str, merchant_id: str = "merchant_a", history: L
                     "reply_to_user": "Replay mode finished."
                 }
 
-    # Use RAG to get only the top 4 most relevant items for the user's query
-    catalog_subset = query_catalog(user_query, merchant_id=merchant_id, n_results=4)
+    # Use RAG to fetch context. For baseline, we strictly restrict to top 2 items for precision.
+    # For upsell, we fetch top 5 items to give the agent a wider candidate pool to cross-sell from.
+    k_val = 5 if mode == "upsell" else 2
+    catalog_subset = query_catalog(user_query, merchant_id=merchant_id, n_results=k_val)
     client = get_gemini_client()
     
     if not client:
@@ -67,17 +69,7 @@ def process_request(user_query: str, merchant_id: str = "merchant_a", history: L
     try:
         from config.tuned_params import AGENT_SYSTEM_PROMPT
     except ImportError:
-        # Fallback to example if the real config was gitignored out
-        # Actually in python, we must import the module name precisely. Wait, the example file is tuned_params.example.py which isn't a valid module name since it has dots. 
-        # I should have named it tuned_params_example.py. I will rename it in the repo later, for now, let's just do a hacky import or rename it. 
-        # Actually I can just catch the error and define a raw fallback string.
-        AGENT_SYSTEM_PROMPT = """You are an AI B2B Sales Assistant.
-        Recommend products based on the query.
-        {mode_instruction}
-        Return JSON with reasoning, cart_skus, and reply_to_user.
-        Catalog: {catalog_subset}
-        History: {history_str}
-        Query: {user_query}"""
+        from config.tuned_params_example import AGENT_SYSTEM_PROMPT
     
     mode_instruction = '[BASELINE MODE]: Fulfill the literal request ONLY. Do not suggest or upsell any additional products.' if mode == 'baseline' else '[UPSELL MODE]: Actively suggest complementary products from the catalog to increase the cart size.'
     
@@ -95,7 +87,7 @@ def process_request(user_query: str, merchant_id: str = "merchant_a", history: L
         for attempt in range(max_retries):
             try:
                 response = client.models.generate_content(
-                    model='gemini-2.5-flash',
+                    model='gemini-3.6-flash',
                     contents=prompt,
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json"
@@ -122,10 +114,11 @@ def process_request(user_query: str, merchant_id: str = "merchant_a", history: L
             "reply_to_user": "I'm sorry, I'm experiencing some network delays right now. Please try again."
         }
     except Exception as e:
+        import traceback
         return {
-            "reasoning": f"Exception occurred during Gemini call: {str(e)}",
+            "reasoning": f"Exception occurred during Gemini call: {traceback.format_exc()}",
             "cart_skus": [],
-            "reply_to_user": "I encountered an error while trying to process your request."
+            "reply_to_user": f"Error: {traceback.format_exc()}"
         }
 
 def get_items_from_skus(skus: List[str]) -> List[Dict]:

@@ -6,6 +6,7 @@ import os
 import requests
 import uuid
 import altair as alt
+import time
 
 st.set_page_config(page_title="Ambit Agentic Checkout", layout="wide", initial_sidebar_state="expanded")
 
@@ -115,8 +116,9 @@ with st.sidebar:
             
             if submitted:
                 import requests
+                api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
                 try:
-                    resp = requests.post(f"{API_URL}/admin/reset", headers={"X-Admin-Token": admin_token}, json={"confirmation": confirm_str})
+                    resp = requests.post(f"{api_base}/admin/reset", headers={"X-Admin-Token": admin_token}, json={"confirmation": confirm_str})
                     if resp.status_code == 200:
                         st.session_state.chat_history = []
                         st.success("Database wiped successfully!")
@@ -137,6 +139,24 @@ with st.sidebar:
         st.session_state.current_merchant = selected_merchant
         st.session_state.chat_history = []
         
+    st.divider()
+    
+    st.title("Agentic Directory Lookup")
+    st.markdown("Check an agent's standing before engaging with it.")
+    lookup_agent_id = st.text_input("Enter Agent ID to lookup:")
+    if st.button("Check Directory", type="secondary"):
+        if lookup_agent_id:
+            try:
+                api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
+                dir_res = requests.get(f"{api_base}/directory/agent/{lookup_agent_id}")
+                if dir_res.status_code == 200:
+                    data = dir_res.json()
+                    st.json(data)
+                else:
+                    st.error("Could not fetch directory info.")
+            except Exception as e:
+                st.error("API Connection Error.")
+    
     st.divider()
     
     st.title("Sales Agent Chat")
@@ -160,7 +180,7 @@ if len(st.session_state.chat_history) > 0 and st.session_state.chat_history[-1][
         with st.spinner("Thinking..."):
             try:
                 api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
-                merchant_key = "sk_test_merchant_a" if selected_merchant == "merchant_a" else "sk_test_merchant_b"
+                merchant_key = os.environ.get("MERCHANT_A_KEY", "") if selected_merchant == "merchant_a" else os.environ.get("MERCHANT_B_KEY", "")
                 res = requests.post(
                     f"{api_base}/chat",
                     headers={"X-Merchant-Key": merchant_key},
@@ -217,7 +237,11 @@ else:
     st.markdown("Carts that exceeded auto-approve limits but are within escalation caps. Needs Manager Sign-off (UPI Circle Delegation).")
     
     api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
-    admin_headers = {"x-admin-token": "super_secret_admin_token_123"}
+    
+    with st.sidebar:
+        admin_token_approvals = st.text_input("Admin Token (For Approvals)", type="password", key="approvals_admin_token")
+    
+    admin_headers = {"x-admin-token": admin_token_approvals}
     
     try:
         pend_res = requests.get(f"{api_base}/admin/pending-approvals", headers=admin_headers, params={"merchant_id": selected_merchant})

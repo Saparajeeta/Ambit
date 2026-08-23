@@ -13,10 +13,11 @@ import os
 import hmac
 import hashlib
 import re
+import json
 from dotenv import load_dotenv
 
 # Load env before imports that use it
-load_dotenv()
+load_dotenv(override=True)
 
 from agent.agent import process_request, get_items_from_skus
 from gating.limits import check_cart_limits
@@ -56,6 +57,15 @@ def startup_event():
     # 7. Environment Safety Check
     if not os.environ.get('RAZORPAY_KEY_ID', '').startswith('rzp_test_'):
         raise RuntimeError("CRITICAL: Ambit must only be run with Razorpay test keys (rzp_test_...)")
+        
+    admin_token = os.environ.get("ADMIN_TOKEN", "")
+    mandate_secret = os.environ.get("MANDATE_SECRET_KEY", "")
+    webhook_secret = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
+    
+    placeholders = ["", "super_secret_admin_token_123", "fallback_mandate_secret"]
+    
+    if admin_token in placeholders or mandate_secret in placeholders or webhook_secret in placeholders:
+        raise RuntimeError("CRITICAL SECURITY ERROR: One or more required secrets (ADMIN_TOKEN, MANDATE_SECRET_KEY, RAZORPAY_WEBHOOK_SECRET) are missing or using fallback placeholder values. You must configure strong random secrets in your environment before starting the server.")
         
     # Auto-seed DB on cold start if empty
     if not os.path.exists(DB_PATH):
@@ -115,6 +125,18 @@ class ChatRequest(BaseModel):
     actor_type: str = "human"
     agent_id: str = ""
     mode: str = "upsell"
+    mandate_id: str = ""
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+
+class MandateIssueRequest(BaseModel):
+    agent_id: str
+    merchant_id: str
+    allowed_categories: List[str]
+    max_spend_inr: int
+    expires_in_hours: int = 24
 
 class AdminConfigRequest(BaseModel):
     merchant_id: str
@@ -138,6 +160,85 @@ class ChatResponse(BaseModel):
     payment_details: Dict[str, Any]
     payment_error: str
     payment_link_url: str = ""
+
+def verify_agent_mandate(agent_id: str, merchant_id: str, mandate_id: str, cart_items: List[Dict[str, Any]]) -> tuple[bool, str]:
+    if not agent_id:
+        return True, "" # Humans don't need mandates
+        
+    from audit.logger import get_connection
+    from datetime import datetime
+    import json
+    import hmac
+    import hashlib
+    import os
+    
+    conn = get_connection()
+    cursor = conn.cursor()
+    
+    if mandate_id:
+        cursor.execute("SELECT * FROM agent_mandates WHERE mandate_id = ? AND agent_id = ? AND merchant_id = ?", (mandate_id, agent_id, merchant_id))
+    else:
+        # Fetch active mandate
+        now = datetime.utcnow().isoformat()
+        cursor.execute("SELECT * FROM agent_mandates WHERE agent_id = ? AND merchant_id = ? AND expires_at > ? ORDER BY issued_at DESC LIMIT 1", (agent_id, merchant_id, now))
+        
+    row = cursor.fetchone()
+    conn.close()
+    
+    if not row:
+        return False, "No valid mandate found for this agent."
+        
+    # Verify expiry
+    now = datetime.utcnow().isoformat()
+    if row["expires_at"] < now:
+        return False, "Mandate has expired."
+        
+    # Verify signature
+    payload = f"{row['agent_id']}{row['merchant_id']}{row['allowed_categories']}{row['max_spend_inr']}{row['expires_at']}".encode()
+    secret = os.environ.get("MANDATE_SECRET_KEY", "fallback_mandate_secret").encode()
+    expected_sig = hmac.new(secret, payload, hashlib.sha256).hexdigest()
+    
+    if not hmac.compare_digest(expected_sig, row["signature"]):
+        return False, "Mandate signature verification failed."
+        
+    # Verify Cart Categories and Amount
+    allowed_categories = json.loads(row["allowed_categories"])
+    max_spend = row["max_spend_inr"]
+    
+    total_inr = sum(item.get("price_inr", 0) for item in cart_items)
+    if total_inr > max_spend:
+        return False, f"Cart total ({total_inr}) exceeds mandate max spend ({max_spend})."
+        
+    for item in cart_items:
+        if item.get("category") not in allowed_categories:
+            return False, f"Cart contains unallowed category: {item.get('category')}."
+            
+    return True, ""
+
+def get_or_create_transaction_token(session_id: str, cart_hash: str, merchant_id: str, amount_inr: int) -> str:
+    from audit.logger import get_connection
+    from datetime import datetime, timedelta
+    import uuid
+    
+    conn = get_connection()
+    cursor = conn.cursor()
+    
+    now = datetime.utcnow().isoformat()
+    # 1. Check for existing token
+    cursor.execute("SELECT token_id FROM transaction_tokens WHERE session_id = ? AND cart_hash = ? AND used = 0 AND expires_at > ?", (session_id, cart_hash, now))
+    row = cursor.fetchone()
+    
+    if row:
+        token_id = row["token_id"]
+    else:
+        # 2. Mint new
+        token_id = uuid.uuid4().hex
+        expires_at = (datetime.utcnow() + timedelta(minutes=15)).isoformat()
+        cursor.execute("INSERT INTO transaction_tokens (token_id, merchant_id, session_id, cart_hash, amount_inr, expires_at, used) VALUES (?, ?, ?, ?, ?, ?, 0)", (token_id, merchant_id, session_id, cart_hash, amount_inr, expires_at))
+        conn.commit()
+        
+    conn.close()
+    return token_id
 
 @app.get("/")
 async def root():
@@ -230,14 +331,30 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
     
     cart_items = get_items_from_skus(cart_skus)
     
+    # 1.6 Mandate Verification (Global Standards Alignment)
+    if cart_items and agent_id:
+        mandate_passed, mandate_reason = verify_agent_mandate(agent_id, merchant_id, req.mandate_id, cart_items)
+        if not mandate_passed:
+            log_event(session_id, merchant_id, actor_type, "MANDATE_VIOLATION", {"cart": cart_items}, mandate_reason, "BLOCKED")
+            return ChatResponse(
+                agent_reply=agent_reply,
+                cart_items=cart_items,
+                gating_passed=False,
+                gating_reason=mandate_reason,
+                payment_successful=False,
+                payment_details={},
+                payment_error=mandate_reason,
+                payment_link_url=""
+            )
+    
     # 2. Gating Check (3-State Workflow)
     gating_state, gating_reason = check_cart_limits(cart_items, merchant_id=merchant_id, session_id=session_id, agent_id=agent_id)
     
     gating_passed = (gating_state == "APPROVED")
     
     # Trust Ledger Update
-    if agent_id:
-        outcome = "CLEAN" if gating_state == "APPROVED" else "FLAGGED" if gating_state == "PENDING_APPROVAL" else "BLOCKED"
+    if agent_id and gating_state != "PENDING_APPROVAL":
+        outcome = "CLEAN" if gating_state == "APPROVED" else "BLOCKED"
         update_trust_ledger(agent_id, merchant_id, outcome)
     
     log_event(
@@ -254,7 +371,7 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
     
     if gating_state == "PENDING_APPROVAL":
         approval_id = f"appr_{uuid.uuid4().hex[:12]}"
-        create_pending_approval(approval_id, session_id, merchant_id, cart_items, total_inr)
+        create_pending_approval(approval_id, session_id, merchant_id, agent_id or "", cart_items, total_inr)
         
         return ChatResponse(
             agent_reply=agent_reply,
@@ -274,9 +391,16 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
     payment_link_url = ""
     
     if gating_passed and cart_items:
-        # 8. Idempotency Check
+        # 8. Idempotency Check & Transaction Token (Scoped Single-Use Token)
         skus_sorted = "_".join(sorted([item["id"] for item in cart_items]))
-        receipt_id = hashlib.sha256(f"{session_id}{skus_sorted}".encode()).hexdigest()[:40]
+        cart_hash = hashlib.sha256(f"{session_id}{skus_sorted}".encode()).hexdigest()[:40]
+        total_inr = sum(item.get("price_inr", 0) for item in cart_items)
+        
+        # Get or create token (this ensures single-use for payment, while preserving idempotency for the retry attempt)
+        transaction_token = get_or_create_transaction_token(session_id, cart_hash, merchant_id, total_inr)
+        
+        # Use token as receipt_id
+        receipt_id = transaction_token
         
         idem = check_idempotency(receipt_id)
         if idem:
@@ -284,7 +408,6 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
             payment_details = idem.get("payment_link", {})
             payment_link_url = payment_details.get("short_url", "")
         else:
-            total_inr = sum(item.get("price_inr", 0) for item in cart_items)
             description = f"Order for {merchant_id} — {len(cart_items)} items"
             
             success, payment_link, error = create_payment_link(total_inr, receipt_id, description)
@@ -319,6 +442,42 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
     )
 
 # 1. Webhook Listener + Signature Verification
+@app.get("/directory/agent/{agent_id}")
+async def agent_directory_lookup(agent_id: str):
+    from audit.logger import get_connection
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM agent_passport WHERE agent_id = ?", (agent_id,))
+    row = cursor.fetchone()
+    conn.close()
+    
+    if not row:
+        return {
+            "agent_id": agent_id,
+            "verification_status": "New/Unverified",
+            "network_trust_score": 50.0,
+            "total_transactions": 0,
+            "clean_transactions": 0,
+            "first_seen_at": None
+        }
+        
+    score = row["network_trust_score"]
+    total = row["total_transactions"]
+    
+    # "Verified" if > 5 transactions and score > 70
+    status = "Verified" if (total > 5 and score > 70) else "New/Unverified"
+    if score < 40:
+        status = "High Risk"
+        
+    return {
+        "agent_id": agent_id,
+        "verification_status": status,
+        "network_trust_score": score,
+        "total_transactions": total,
+        "clean_transactions": row["clean_transactions"],
+        "first_seen_at": row["first_seen_at"]
+    }
+
 @app.post("/webhooks/razorpay")
 async def razorpay_webhook(request: Request, x_razorpay_signature: str = Header(None)):
     payload = await request.body()
@@ -333,17 +492,91 @@ async def razorpay_webhook(request: Request, x_razorpay_signature: str = Header(
     event = data.get("event")
     receipt_id = data.get("payload", {}).get("payment_link", {}).get("entity", {}).get("receipt", "unknown")
     
+    # Verify Single-Use Transaction Token
+    if event == "payment_link.paid":
+        from audit.logger import get_connection
+        from datetime import datetime
+        
+        conn = get_connection()
+        cursor = conn.cursor()
+        
+        now = datetime.utcnow().isoformat()
+        cursor.execute("SELECT * FROM transaction_tokens WHERE token_id = ?", (receipt_id,))
+        row = cursor.fetchone()
+        
+        if not row:
+            conn.close()
+            log_event("SYSTEM", "SYSTEM", "system", "SECURITY_EVENT", {"receipt_id": receipt_id}, "Webhook referenced unknown transaction token", "FAILED")
+            raise HTTPException(status_code=400, detail="Unknown transaction token")
+            
+        if row["used"]:
+            conn.close()
+            log_event("SYSTEM", row["merchant_id"], "system", "SECURITY_EVENT", {"receipt_id": receipt_id}, "Webhook attempted double-use of transaction token", "FAILED")
+            raise HTTPException(status_code=400, detail="Transaction token already used")
+            
+        if row["expires_at"] < now:
+            conn.close()
+            log_event("SYSTEM", row["merchant_id"], "system", "SECURITY_EVENT", {"receipt_id": receipt_id}, "Webhook referenced expired transaction token", "FAILED")
+            raise HTTPException(status_code=400, detail="Transaction token expired")
+            
+        # Mark token as used
+        cursor.execute("UPDATE transaction_tokens SET used = 1 WHERE token_id = ?", (receipt_id,))
+        conn.commit()
+        conn.close()
+    
     if event in ["payment_link.paid", "payment.failed"]:
         status = "SUCCESS" if event == "payment_link.paid" else "FAILED"
-        log_event("SYSTEM", "SYSTEM", "system", "WEBHOOK_EVENT", {"receipt_id": receipt_id, "event": event}, f"Webhook received: {event}", status)
+        # Extract merchant_id from the token if possible, or fallback
+        merchant_id = "SYSTEM"
+        try:
+            merchant_id = row["merchant_id"] if event == "payment_link.paid" and row else "SYSTEM"
+        except:
+            pass
+            
+        log_event("SYSTEM", merchant_id, "system", "WEBHOOK_EVENT", {"receipt_id": receipt_id, "event": event}, f"Webhook received: {event}", status)
         
     return {"status": "ok"}
 
 # 2. Admin Hardening
 def verify_admin(x_admin_token: str):
-    expected_token = os.environ.get("ADMIN_TOKEN", "super_secret_admin_token_123")
+    expected_token = os.environ.get("ADMIN_TOKEN", "")
     if not x_admin_token or not hmac.compare_digest(x_admin_token.encode(), expected_token.encode()):
         raise HTTPException(status_code=401, detail="Unauthorized")
+
+@app.post("/admin/mandates/issue")
+async def issue_mandate(req: MandateIssueRequest, request: Request, x_admin_token: Optional[str] = Header(None)):
+    check_admin_rate_limit(request.client.host)
+    verify_admin(x_admin_token)
+    
+    mandate_id = f"mand_{uuid.uuid4().hex[:12]}"
+    from datetime import datetime, timedelta
+    issued_at_dt = datetime.utcnow()
+    issued_at_dt = datetime.utcnow()
+    expires_at_dt = issued_at_dt + timedelta(hours=req.expires_in_hours)
+    
+    issued_at = issued_at_dt.isoformat()
+    expires_at = expires_at_dt.isoformat()
+    
+    allowed_categories_json = json.dumps(sorted(req.allowed_categories))
+    
+    # Signature: HMAC-SHA256(agent_id + merchant_id + allowed_categories + max_spend_inr + expires_at)
+    payload = f"{req.agent_id}{req.merchant_id}{allowed_categories_json}{req.max_spend_inr}{expires_at}".encode()
+    secret = os.environ.get("MANDATE_SECRET_KEY", "").encode()
+    signature = hmac.new(secret, payload, hashlib.sha256).hexdigest()
+    
+    from audit.logger import get_connection
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute('''
+        INSERT INTO agent_mandates (mandate_id, agent_id, merchant_id, allowed_categories, max_spend_inr, issued_at, expires_at, signature)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (mandate_id, req.agent_id, req.merchant_id, allowed_categories_json, req.max_spend_inr, issued_at, expires_at, signature))
+    conn.commit()
+    conn.close()
+    
+    log_event("SYSTEM", req.merchant_id, "admin", "MANDATE_ISSUED", {"mandate_id": mandate_id, "agent_id": req.agent_id}, f"Mandate issued for {req.max_spend_inr} INR", "SUCCESS")
+    
+    return {"status": "success", "mandate_id": mandate_id, "signature": signature}
 
 @app.post("/admin/config")
 async def update_config(req: AdminConfigRequest, request: Request, x_admin_token: Optional[str] = Header(None)):
@@ -363,15 +596,54 @@ async def approve_cart(approval_id: str, request: Request, x_admin_token: Option
     check_admin_rate_limit(request.client.host)
     verify_admin(x_admin_token)
     update_pending_approval(approval_id, "APPROVED")
+    
+    from audit.logger import get_pending_approval
+    approval = get_pending_approval(approval_id)
+    payment_link_url = ""
+    if approval and approval.get("agent_id"):
+        update_trust_ledger(approval["agent_id"], approval["merchant_id"], "CLEAN")
+        
+        # 1. Close the loop: Generate payment link
+        session_id = approval["session_id"]
+        merchant_id = approval["merchant_id"]
+        total_inr = approval["amount"]
+        cart_items = json.loads(approval["cart_details"])
+        
+        skus_sorted = "_".join(sorted([item["id"] for item in cart_items]))
+        cart_hash = hashlib.sha256(f"{session_id}{skus_sorted}".encode()).hexdigest()[:40]
+        
+        transaction_token = get_or_create_transaction_token(session_id, cart_hash, merchant_id, total_inr)
+        description = f"Approved Order for {merchant_id} — {len(cart_items)} items"
+        
+        success, payment_link, error = create_payment_link(total_inr, transaction_token, description)
+        
+        log_event(
+            session_id=session_id,
+            merchant_id=merchant_id,
+            actor_type="admin",
+            event_type="PAYMENT_ATTEMPT",
+            details={"receipt_id": transaction_token, "amount_inr": total_inr, "payment_link": payment_link},
+            reason=error if error else f"Admin approved. Payment link generated: {payment_link.get('short_url', '')}",
+            status="SUCCESS" if success else "FAILED"
+        )
+        
+        if success and payment_link.get("short_url"):
+            payment_link_url = payment_link.get("short_url")
+
     log_event("SYSTEM", "SYSTEM", "admin", "APPROVAL_WORKFLOW", {"approval_id": approval_id}, "Admin approved pending cart.", "SUCCESS")
-    # In a real system, this would now trigger Razorpay payment links or Reserve Pay settlement.
-    return {"status": "success", "message": f"Approved {approval_id}"}
+    return {"status": "success", "message": f"Approved {approval_id}", "payment_link_url": payment_link_url}
 
 @app.post("/admin/reject/{approval_id}")
 async def reject_cart(approval_id: str, request: Request, x_admin_token: Optional[str] = Header(None)):
     check_admin_rate_limit(request.client.host)
     verify_admin(x_admin_token)
     update_pending_approval(approval_id, "REJECTED")
+    
+    from audit.logger import get_pending_approval
+    approval = get_pending_approval(approval_id)
+    if approval and approval.get("agent_id"):
+        update_trust_ledger(approval["agent_id"], approval["merchant_id"], "BLOCKED")
+        
     log_event("SYSTEM", "SYSTEM", "admin", "APPROVAL_WORKFLOW", {"approval_id": approval_id}, "Admin rejected pending cart.", "SUCCESS")
     return {"status": "success", "message": f"Rejected {approval_id}"}
 
