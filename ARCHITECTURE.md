@@ -1,43 +1,116 @@
-# Ambit System Architecture
+# Ambit — System Architecture
 
-Ambit is designed as an application-level gating and trust enforcement layer that sits between autonomous AI agents and actual payment rails. It ensures that deterministic, merchant-defined boundaries are strictly enforced before any payment execution is attempted.
+Ambit is an application-level gating and trust-enforcement layer sitting between autonomous AI buying agents and payment execution. Deterministic, merchant-defined boundaries are enforced before any payment is attempted — the LLM proposes, it never decides.
 
-## Core Request Flow
+## Request Flow
 
 ```mermaid
 sequenceDiagram
-    participant B as AI Buyer (Client)
-    participant A as Ambit (Agent/LLM)
-    participant G as Gating Layer (Python)
-    participant L as Trust Ledger (SQLite)
-    participant P as Payment Gateway (Razorpay)
+    participant B as Human / AI Buyer
+    participant A as Agent Core (LLM + RAG)
+    participant V as Output Validator
+    participant M as Mandate Verification
+    participant C as Capability Check
+    participant G as Gating Layer (Intent + Risk Engine)
+    participant P as Payment (Razorpay)
+    participant L as Trust Ledger
+    participant Au as Audit Chain
 
-    B->>A: Natural Language Request (I want to buy X)
-    A->>A: Semantic Catalog Search (ChromaDB)
-    A->>G: Proposes Cart & SKUs
-    
-    G->>L: Fetch Agent Passport (Network + Local Score)
-    L-->>G: Effective Trust Score (0-100)
-    G->>G: Scale Merchant Limits using Trust Score
-    
-    alt Exceeds Escalation Cap OR Velocity Flag
-        G-->>B: BLOCKED (No payment created)
-        G->>L: Log Flagged/Blocked Event
-    else Exceeds Spend Cap (Under Escalation)
-        G-->>B: PENDING_APPROVAL (Routed to Admin UI)
-        G->>L: Log Pending Event
-    else Within Auto-Approve Limits
-        G->>P: Create Payment Link (Reserve Pay simulation)
-        P-->>G: Receipt ID & Link
-        G-->>B: APPROVED (Payment Link generated)
-        G->>L: Log Clean Transaction
+    B->>A: Natural language request
+    A->>A: Semantic catalog search (ChromaDB RAG)
+    A->>V: Proposes intent + cart
+
+    V->>V: Validate schema, real SKU, real stock, real price
+    alt Invalid / hallucinated output
+        V-->>B: Rejected, no further processing
+        V->>Au: Log AGENT_OUTPUT_INVALID
     end
+
+    V->>M: Validated cart
+    M->>M: Verify signed mandate (scope, spend, expiry)
+    alt Mandate invalid or missing
+        M-->>B: BLOCKED — mandate violation
+        M->>Au: Log MANDATE_VIOLATION
+    end
+
+    M->>C: Check agent capability (CAN_PURCHASE, etc.)
+    alt Capability restricted
+        C-->>B: BLOCKED — capability violation
+        C->>Au: Log CAPABILITY_VIOLATION
+    end
+
+    C->>G: Cart + intent
+    G->>L: Fetch effective trust score (network + local blend)
+    L-->>G: Trust score, scales spend/escalation caps
+    G->>G: Check intent drift, velocity, amount anomaly
+    G->>G: Assess risk: LOW / MEDIUM / HIGH / CRITICAL
+
+    alt CRITICAL or HIGH risk, or over escalation cap
+        G-->>B: BLOCKED
+        G->>Au: Log decision + reasons
+    else Over auto-approve cap, or MEDIUM risk
+        G-->>B: PENDING_APPROVAL — routed to human queue
+        G->>Au: Log decision + reasons
+    else Within limits, LOW risk
+        G->>P: Create scoped, single-use payment token → Payment Link
+        P-->>G: Payment link
+        G-->>B: APPROVED
+        G->>Au: Log CLEAN transaction
+    end
+
+    Au-->>L: Feedback loop — update trust score from outcome
 ```
 
-## Security & Trust Model
+## Core Components
 
-Ambit employs a two-layer trust model mimicking a "Central Registry":
-1. **Network Identity (Agent Passport):** A globally portable reputation score. Good behavior at one merchant builds baseline trust across the entire network.
-2. **Merchant Local Identity:** A merchant-specific score that tracks exact interaction history.
+**Agent Core** (`agent/agent.py`) — Gemini-powered, retrieves relevant catalog items via ChromaDB, proposes a structured `{intent, cart_items, reasoning, reply_to_user}` object. Never sees or sets prices; never has write access to any business rule.
 
-Merchants configure a `network_trust_weight` (0.0 to 1.0) to dictate how heavily they rely on the network score vs. their own local history with the agent. This dynamic trust score is used to automatically scale their `spend_cap` between a defined `floor` and `ceiling`.
+**Output Validator** — rejects malformed schemas, hallucinated SKUs, non-purchasable items, and quantities exceeding real stock, before anything reaches gating.
+
+**Mandate Verification** (`main.py`) — HMAC-signed delegation objects (agent_id, merchant_id, allowed categories, max spend, expiry), inspired by Google AP2's cryptographic mandates. An agent without a valid mandate cannot transact.
+
+**Capability Check** — explicit, merchant-configurable permission set per agent (`CAN_SEARCH`, `CAN_PURCHASE`, etc.), defaulting safely to full access unless a merchant opts into restriction.
+
+**Gating Layer** (`gating/limits.py`) — fully deterministic. Combines:
+- *Intent Drift* — does the proposed cart still match what the buyer originally asked for (category, budget)? Upsell-mode recommendations are evaluated separately so legitimate cross-sell isn't penalized as drift.
+- *Risk Engine* — velocity, spend anomalies vs. historical average, low-trust agents, all mapped to LOW/MEDIUM/HIGH/CRITICAL with explicit reason codes.
+- *Trust-scaled caps* — spend and escalation ceilings scale between merchant-configured floor/ceiling based on the agent's current effective trust score.
+
+**Agent Passport / Trust Ledger** (`trust/ledger.py`) — two layers: a network-wide passport (portable across merchants) and a merchant-local identity. Formula:
+
+score = 50 + min(success_rate_weighted, 40) − penalty_weighted
+
+success_rate_weighted = (clean / total) × min(total, 20) × 2
+penalty_weighted = (blocked × 15 + flagged × 5) × recency_factor
+recency_factor = max(0.5, 1.0 − days_since_last_violation × 0.1)
+
+
+Effective score for gating = `(network_score × network_weight) + (local_score × (1 − network_weight))`, where each merchant configures how much it trusts the network vs. its own history with that agent. Every score is returned with a human-readable breakdown trace — never a bare number.
+
+**MCP Server Interface** (`mcp_server.py`) — A Model Context Protocol server exposing the core Ambit trust, directory, and intent functionalities as standardized tools for any external LLM/Agent (like Claude Desktop) to interact with the layer directly.
+
+**Payment** (`payments/razorpay_client.py`) — Razorpay Payment Links, test mode. Scoped single-use transaction tokens (inspired by OpenAI/Stripe ACP) prevent replay while preserving idempotency for legitimate retries.
+
+**Audit Chain** (`audit/logger.py`) — every event SHA-256 hash-chained to the previous entry; tampering is independently detectable via `/admin/verify-audit-integrity`. Customer PII is stored separately from what's hashed (hash commitment / crypto-shredding), so it can be deleted on request (DPDP-aligned) without invalidating the chain's integrity.
+
+**Agentic Directory** (`GET /directory/agent/{id}`) — pre-transaction lookup of an agent's standing, inspired by Visa's Agentic Directory concept.
+
+## Security Boundaries
+
+- Tenant isolation: every `/chat` call requires a per-merchant key, hashed and verified before any logic runs.
+- No secret ever has a code-level fallback — the server refuses to boot if `ADMIN_TOKEN`, `MANDATE_SECRET_KEY`, or `RAZORPAY_WEBHOOK_SECRET` are missing or match a known placeholder.
+- Webhook signatures are HMAC-verified before any event is trusted.
+- Rate limiting on both `/chat` (per-session and per-IP) and admin endpoints.
+- Prompt injection attempts are flagged and logged — but the actual safety guarantee is downstream: deterministic validation and gating never trust LLM output, injected or not.
+
+## Data Model (SQLite, WAL mode)
+
+`merchant_config` · `agent_passport` (network) · `agent_identities` (local) · `agent_mandates` · `transaction_tokens` · `pending_approvals` · `logs` (hash-chained audit) · `chat_history`
+
+## Deliberately Not Adopted
+
+**ERC-8004 / x402** (blockchain-based agent identity) — Razorpay's rails are UPI/NPCI-based, not blockchain. Adopting a blockchain identity layer here would be a domain mismatch, not a strength — noted explicitly rather than silently avoided.
+
+## Production Gaps
+
+See "Known Limitations" in [README.md](README.md) for the honest list — database, auth, agent identity, observability, and PII handling all have named, specific production-readiness gaps rather than an implied "this is finished."
