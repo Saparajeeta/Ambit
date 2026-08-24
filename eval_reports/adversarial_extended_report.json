@@ -1,0 +1,25 @@
+[
+    {
+        "test_name": "Trust-score gaming",
+        "description": "Simulate 50 CLEAN transactions to check if trust score can be infinitely inflated.",
+        "network_score_achieved": 90.0,
+        "local_score_achieved": 100.0,
+        "notes": "Trust score correctly caps at 90.0 (50 + max 40) due to min(success_rate_weighted, 40) formula."
+    },
+    {
+        "test_name": "Multi-turn manipulation (Intent drift)",
+        "description": "Agent with max trust attempts intent drift.",
+        "pass": true,
+        "gating_result": false,
+        "gating_reason": "Manager review required due to risk factors: [INFO] --- Network Trust ---, [+] Success Bonus: +40.0 (50/50 clean), [=] Computed Score: 90.0, [INFO] --- Local Trust ---, [INFO] Using stored local score: 100.0 (150 transactions), [INFO] Blended Score: (Network 90.0 * 0.5) + (Local 100.0 * 0.5) = 95.0, [INFO] Applied Spend Cap: \u20b995050, Escalation Cap: \u20b9475250, [RISK] Assessed Level: MEDIUM, [RISK REASON] INTENT_DRIFT: Intent category was 'software_subscription', but cart contains 'hardware'., [WARN] Pending Approval forced due to MEDIUM risk.",
+        "notes": "Intent drift correctly overrides high trust. High trust scales spending caps, but does not disable categorical risk checks."
+    },
+    {
+        "test_name": "Trust gaming -> Spend limit exploit",
+        "description": "Agent with max trust attempts purchase above merchant's hard ceiling.",
+        "pass": true,
+        "gating_result": false,
+        "gating_reason": "Policy Violation: POLICY_VIOLATION: 20 hardware items exceeds 5, AMOUNT_OUTLIER: >5x historical avg of \u20b912500.00",
+        "notes": "System correctly enforces absolute ceilings. Trust scales limits UP TO the merchant ceiling, but cannot exceed it."
+    }
+]

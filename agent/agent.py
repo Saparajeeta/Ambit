@@ -94,7 +94,8 @@ def process_request(user_query: str, merchant_id: str = "merchant_a", history: L
                     model='gemini-3.6-flash',
                     contents=prompt,
                     config=types.GenerateContentConfig(
-                        response_mime_type="application/json"
+                        response_mime_type="application/json",
+                        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)
                     )
                 )
                 return json.loads(response.text)
@@ -115,9 +116,9 @@ def process_request(user_query: str, merchant_id: str = "merchant_a", history: L
                     raise e
 
     try:
-        with concurrent.futures.ThreadPoolExecutor() as executor:
-            future = executor.submit(call_gemini)
-            result = future.result(timeout=180.0)
+        executor = concurrent.futures.ThreadPoolExecutor()
+        future = executor.submit(call_gemini)
+        result = future.result(timeout=180.0)
         return result
     except concurrent.futures.TimeoutError:
         return {

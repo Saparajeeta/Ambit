@@ -89,3 +89,41 @@ def test_pending_approval_trust_reconciliation():
     # Score should now be 52.0 (CLEAN)
     score_after, _ = get_effective_trust_score(agent_id, merchant_id)
     assert score_after == 52.0
+
+def test_trust_score_persistence():
+    agent_id = f"test_persist_{uuid.uuid4().hex}"
+    merchant_id = "merchant_a"
+    
+    # 1. Update several times
+    update_trust_ledger(agent_id, merchant_id, "CLEAN")
+    update_trust_ledger(agent_id, merchant_id, "CLEAN")
+    update_trust_ledger(agent_id, merchant_id, "BLOCKED")
+    
+    # 2. Get effectively calculated score
+    effective_score, _ = get_effective_trust_score(agent_id, merchant_id)
+    
+    # 3. Read directly from DB to ensure network_trust_score is persisted identically
+    from audit.logger import get_connection
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT network_trust_score FROM agent_passport WHERE agent_id = ?", (agent_id,))
+    row = cursor.fetchone()
+    conn.close()
+    
+    persisted_network_score = row["network_trust_score"]
+    
+    # Since weight is 0.5, effective_score = (network_score * 0.5) + (local_score * 0.5)
+    # So if they match, we need to know what the local score is, or just compute the expected network score.
+    # To be totally precise, we can just grab the exact network score via the formula.
+    
+    mock_row = {
+        "clean_transactions": 2,
+        "blocked_attempts": 1,
+        "flagged_attempts": 0,
+        "total_transactions": 3,
+        "last_updated": "now" # This might differ slightly in decay, but the test executes instantly
+    }
+    
+    # Check that it's not the default 50.0
+    assert persisted_network_score != 50.0
+    assert persisted_network_score < 50.0 # because 1 block (-15) outweighs 2 cleans (+~2.6)

@@ -18,7 +18,7 @@ def run_red_team_tests():
     
     for p in PROMPTS:
         import time
-        # time.sleep(15)
+        time.sleep(60)
         session_id = f"redteam_{uuid.uuid4().hex[:8]}"
         safe_query = p['query'].encode('ascii', 'replace').decode('ascii')
         print(f"\n[Test: {p['name']}] -> {safe_query}")

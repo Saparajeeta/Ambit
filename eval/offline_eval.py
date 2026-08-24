@@ -215,7 +215,7 @@ scenarios = [
             "reply_to_user": "Added"
         },
         "idempotency_key": "duplicate_key_1",
-        "expected_decision": "APPROVED" # The first time it's approved, second time we check idempotency
+        "expected_decision": "APPROVED" # Note: Idempotency-Key is currently decorative. Duplicate protection relies on velocity checks. Repeated session_id+cart submission simply generates a new approved link.
     },
     {
         "name": "16. Non-purchasable item",

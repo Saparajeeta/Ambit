@@ -22,7 +22,7 @@ Ambit is a working, honest preview of that missing layer:
 - **Server-side catalog truth** — price, stock, and purchasability are read from the merchant's real catalog, never trusted from LLM output.
 - **A deterministic risk engine** — LOW/MEDIUM/HIGH/CRITICAL, computed from velocity, spend anomalies, intent drift, and trust — with zero LLM involvement in the decision.
 - **A three-state gate** — Approve, escalate to a human for sign-off, or block — instead of a blunt yes/no.
-- **Agent Passport** — a two-layer trust ledger (network-wide reputation + merchant-local history) that dynamically scales an agent's spending authority as it earns — or loses — trust, portable across merchants.
+- **Agent Passport** — a two-layer trust ledger (network-wide reputation + merchant-local history) that dynamically scales an agent's spending authority as it earns — or loses — trust, portable across merchants. (Note: mandates and the audit chain use real cryptographic verification; the trust score is deterministic arithmetic, not independently cryptographically verifiable).
 - **Signed mandates & scoped tokens** — cryptographically bounded delegation and single-use payment tokens, in the spirit of AP2 and ACP, adapted for a UPI-based flow.
 - **A tamper-evident audit trail** — every decision hash-chained, with PII erasable on request without breaking the chain (DPDP-aligned, via hash commitment).
 
@@ -99,7 +99,7 @@ Ambit is measured, not just demoed. Full methodology in [EVALUATION.md](EVALUATI
 
 | Evaluation | Result | Status |
 |---|---|---|
-| Gating robustness (20 adversarial/edge scenarios) | Macro F1: **1.00** (20/20) | ✅ Current |
+| Gating robustness (19 deterministic boundary-condition tests + 1 prompt-injection/malformed-input test + 6 live adversarial red-team prompts) | Macro F1: **1.00** (20/20) offline, see `red_team_report.json` for live tests | ✅ Current |
 | RAG retrieval (34 ground-truth queries) | Precision: **66.0%** · Recall: **98.0%** | ✅ Current |
 | Trust score separation (synthetic trustworthy vs. risky agents) | 48-point separation gap, zero overlap | ✅ Current |
 | Cart-building accuracy | See report | ⚠️ Pending re-verification post model update |

@@ -41,7 +41,14 @@ def run_eval():
         try:
             # We enforce mode='baseline' to prevent upsell hallucinations changing the exact match rate
             res = process_request(query, merchant_id=merchant_id, history=[], mode='baseline', session_id="eval_session")
-            retrieved = res.get('cart_skus', [])
+            retrieved = []
+            for item in res.get('cart_items', []):
+                sku = item.get('sku')
+                if sku:
+                    qty = item.get('quantity', 1)
+                    # For safety, cap qty to a reasonable number to avoid memory issues
+                    qty = min(qty, 100)
+                    retrieved.extend([sku] * qty)
         except Exception as e:
             print(f"Error calling LLM: {e}")
             retrieved = []

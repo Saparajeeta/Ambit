@@ -152,21 +152,39 @@ def update_trust_ledger(agent_id: str, merchant_id: str, event_outcome: str):
             flagged = passport["flagged_attempts"] + (1 if event_outcome == "FLAGGED" else 0)
             total = passport["total_transactions"] + 1
             
+            mock_row = {
+                "clean_transactions": clean,
+                "blocked_attempts": blocked,
+                "flagged_attempts": flagged,
+                "total_transactions": total,
+                "last_updated": now
+            }
+            new_net_score, _ = _compute_score_for_row(mock_row)
+            
             cursor.execute('''
                 UPDATE agent_passport 
-                SET total_transactions = ?, clean_transactions = ?, blocked_attempts = ?, flagged_attempts = ?, last_updated = ?
+                SET network_trust_score = ?, total_transactions = ?, clean_transactions = ?, blocked_attempts = ?, flagged_attempts = ?, last_updated = ?
                 WHERE agent_id = ?
-            ''', (total, clean, blocked, flagged, now, agent_id))
+            ''', (new_net_score, total, clean, blocked, flagged, now, agent_id))
         else:
             clean = 1 if event_outcome == "CLEAN" else 0
             blocked = 1 if event_outcome == "BLOCKED" else 0
             flagged = 1 if event_outcome == "FLAGGED" else 0
             total = 1
             
+            mock_row = {
+                "clean_transactions": clean,
+                "blocked_attempts": blocked,
+                "flagged_attempts": flagged,
+                "total_transactions": total,
+                "last_updated": now
+            }
+            new_net_score, _ = _compute_score_for_row(mock_row)
+            
             cursor.execute('''
                 INSERT INTO agent_passport (agent_id, network_trust_score, total_transactions, clean_transactions, blocked_attempts, flagged_attempts, first_seen_at, last_updated)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ''', (agent_id, 50.0, total, clean, blocked, flagged, now, now))
+            ''', (agent_id, new_net_score, total, clean, blocked, flagged, now, now))
             
         # 2. Update Local Identity
         # Local still needs a stored score since it lacks granular columns

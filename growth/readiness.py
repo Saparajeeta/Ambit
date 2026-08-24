@@ -34,7 +34,7 @@ def calculate_agent_readiness(merchant_id: str) -> Dict[str, Any]:
     total_items = len(merchant_items)
     
     meta_complete = sum(1 for item in merchant_items if len(item.get("description", "")) > 10)
-    inventory_present = sum(1 for item in merchant_items if "stock_quantity" in item and item["stock_quantity"] >= 0)
+    inventory_present = sum(1 for item in merchant_items if item.get("stock_quantity", 0) > 0)
     purchasable_count = sum(1 for item in merchant_items if item.get("purchasable") is True)
     category_tagged = sum(1 for item in merchant_items if item.get("category", "").strip() != "")
     

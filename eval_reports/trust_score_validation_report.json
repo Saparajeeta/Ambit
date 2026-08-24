@@ -12,7 +12,7 @@
     },
     "separation_gap": 48.0
   },
-  "conclusion": "The deterministic scoring formula correctly separates the two designed behavior patterns.",
+  "conclusion": "Scores separate perfectly",
   "details": {
     "trustworthy_scores": [
       70.0,

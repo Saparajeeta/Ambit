@@ -73,13 +73,24 @@ def run_eval():
         # 2. Judge it
         prompt = JUDGE_PROMPT.format(query=query, reply=reply)
         try:
-            eval_res = client.models.generate_content(
-                model='gemini-2.5-flash',
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json"
+            from tenacity import retry, wait_exponential, stop_after_attempt
+            import concurrent.futures
+            
+            @retry(wait=wait_exponential(multiplier=1, min=2, max=10), stop=stop_after_attempt(3))
+            def _call():
+                return client.models.generate_content(
+                    model='gemini-3.6-flash',
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)
+                    )
                 )
-            )
+                
+            with concurrent.futures.ThreadPoolExecutor() as executor:
+                future = executor.submit(_call)
+                eval_res = future.result(timeout=180.0)
+                
             eval_json = json.loads(eval_res.text)
             
             results.append({

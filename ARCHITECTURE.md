@@ -76,7 +76,7 @@ sequenceDiagram
 - *Risk Engine* — velocity, spend anomalies vs. historical average, low-trust agents, all mapped to LOW/MEDIUM/HIGH/CRITICAL with explicit reason codes.
 - *Trust-scaled caps* — spend and escalation ceilings scale between merchant-configured floor/ceiling based on the agent's current effective trust score.
 
-**Agent Passport / Trust Ledger** (`trust/ledger.py`) — two layers: a network-wide passport (portable across merchants) and a merchant-local identity. Formula:
+**Agent Passport / Trust Ledger** (`trust/ledger.py`) — two layers: a network-wide passport (portable across merchants) and a merchant-local identity. Note: The trust score itself is a deterministic arithmetic scalar, not an independently cryptographically verifiable credential (unlike the audit log and mandates). Formula:
 
 score = 50 + min(success_rate_weighted, 40) − penalty_weighted
 

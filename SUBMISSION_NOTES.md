@@ -6,7 +6,7 @@ This system represents a production-grade, hardened reference implementation dem
 
 ## Key Highlights for Reviewers
 
-1. **Security & Gating**: The AI agent **never** accesses live Razorpay credentials or modifies the merchant configuration. The entire security boundary is explicitly enforced in Python (`gating/limits.py`), completely immune to prompt injection.
+1. **Security & Gating**: The AI agent **never** accesses live Razorpay credentials or modifies the merchant configuration. The entire security boundary is explicitly enforced in Python (`gating/limits.py`). Prompt injection attempts are flagged and logged, but the real safety guarantee comes from downstream deterministic validation and gating that never trusts LLM output regardless of whether injection succeeded.
 2. **Immutable Audit Trail**: All decisions are recorded to an append-only ledger (`audit_logs_v2.db`). We employ `sqlite3` WAL mode and read-modify-write locks (`BEGIN IMMEDIATE`) to prevent concurrency bugs when dealing with agent trust scores.
 3. **Cross-Merchant Trust Ledger**: The agent maintains a portable "Agent Passport". Try the deterministic replay demo to see how an agent builds a clean reputation at Merchant A, dynamically raising its spend cap at Merchant B.
 4. **Data Privacy (DPDP)**: Supports crypto-shredding to safely purge customer PII without breaking financial audit integrity.
