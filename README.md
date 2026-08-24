@@ -23,23 +23,23 @@ Ambit uses a multi-stage deterministic pipeline. The LLM simply proposes a cart;
 
 ```mermaid
 graph TD
-    User((Human / AI Buyer)) --> Agent[Agent Core (LLM + RAG)]
-    Agent -- Proposes Intent + Cart --> Mandate[Mandate Verification]
+    User(("Human / AI Buyer")) --> Agent["Agent Core (LLM + RAG)"]
+    Agent -- Proposes Intent + Cart --> Mandate["Mandate Verification"]
     
     subgraph Ambit Deterministic Gating Layer
-        Mandate --> Catalog[Server-Side Catalog Validation]
-        Catalog --> Drift[Intent Drift Check]
-        Drift --> Risk[Risk Engine]
-        Risk -- LOW / MED / HIGH / CRITICAL --> Gate{Gating Decision}
+        Mandate --> Catalog["Server-Side Catalog Validation"]
+        Catalog --> Drift["Intent Drift Check"]
+        Drift --> Risk["Risk Engine"]
+        Risk -- LOW / MED / HIGH / CRITICAL --> Gate{"Gating Decision"}
     end
     
-    Gate -- Block --> Audit[Audit Chain]
-    Gate -- Pending --> Queue[Admin Queue / UPI Circle]
-    Gate -- Approve --> Payment[Payment Gateway]
+    Gate -- Block --> Audit["Audit Chain"]
+    Gate -- Pending --> Queue["Admin Queue / UPI Circle"]
+    Gate -- Approve --> Payment["Payment Gateway"]
     
     Queue -- Approve/Reject --> Payment
     Payment --> Audit
-    Audit -- Feedback Loop --> Trust[(Trust Ledger Update)]
+    Audit -- Feedback Loop --> Trust[("Trust Ledger Update")]
     Trust -. Influences .-> Risk
 
     style Agent fill:#e2e8f0,stroke:#64748b
