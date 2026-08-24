@@ -7,6 +7,9 @@ import requests
 import uuid
 import altair as alt
 import time
+from dotenv import load_dotenv
+
+load_dotenv(override=True)
 
 st.set_page_config(page_title="Ambit Agentic Checkout", layout="wide", initial_sidebar_state="expanded")
 
@@ -15,35 +18,22 @@ st.markdown("""
 <style>
     /* Global Theme Overrides */
     .stApp {
-        background-color: #F8F9FB;
-        color: #0B1F3A;
         font-family: 'Inter', system-ui, sans-serif;
     }
     
     h1, h2, h3, h4, h5, h6 {
-        color: #0B1F3A !important;
         font-weight: 600 !important;
     }
     
-    /* Fix Sidebar text visibility in dark mode */
-    [data-testid="stSidebar"] h1, 
-    [data-testid="stSidebar"] h2, 
-    [data-testid="stSidebar"] h3,
-    [data-testid="stSidebar"] .stMarkdown p {
-        color: #FFFFFF !important;
-    }
-    [data-testid="stSidebar"] {
-        background-color: #0B1F3A;
-    }
-
     /* Cards */
     .audit-card {
-        background: white;
+        background: var(--secondary-background-color);
+        color: var(--text-color);
         border-radius: 12px;
         padding: 16px;
         margin-bottom: 12px;
-        box-shadow: 0 2px 8px rgba(11, 31, 58, 0.05);
-        border: 1px solid #E2E8F0;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+        border: 1px solid rgba(128,128,128,0.2);
         border-left: 4px solid #94A3B8; /* Default gray border */
     }
     
@@ -75,12 +65,12 @@ st.markdown("""
         box-shadow: 0 1px 4px rgba(0,0,0,0.1);
     }
     .chat-bubble-agent {
-        background-color: white;
-        color: #0B1F3A;
+        background-color: var(--secondary-background-color);
+        color: var(--text-color);
         padding: 12px;
         border-radius: 12px 12px 12px 0;
         margin: 8px 20% 8px 0;
-        border: 1px solid #E2E8F0;
+        border: 1px solid rgba(128,128,128,0.2);
         box-shadow: 0 1px 4px rgba(0,0,0,0.05);
     }
 </style>
