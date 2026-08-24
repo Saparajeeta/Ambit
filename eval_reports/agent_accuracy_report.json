@@ -1,9 +1,10 @@
 {
   "metrics": {
-    "exact_match_rate": 0.6,
-    "mean_jaccard_similarity": 0.6166666666666666,
+    "exact_match_rate": 0.0,
+    "mean_jaccard_similarity": 0.0,
     "total_queries": 20
   },
+  "limitations": "These accuracy metrics represent a directional prototype result using a static set of ground truth queries. They reflect synthetic scenarios and do not guarantee equivalent real-world retrieval capabilities.",
   "details": [
     {
       "query": "I need two Android POS terminals and one soundbox for my new store",
@@ -12,22 +13,18 @@
         "rzp_pos_smart",
         "rzp_soundbox"
       ],
-      "retrieved": [
-        "rzp_soundbox"
-      ],
+      "retrieved": [],
       "exact_match": false,
-      "jaccard_similarity": 0.3333333333333333
+      "jaccard_similarity": 0.0
     },
     {
       "query": "We want to automate our payroll process",
       "expected": [
         "rzpx_payroll_pro"
       ],
-      "retrieved": [
-        "rzpx_payroll_pro"
-      ],
-      "exact_match": true,
-      "jaccard_similarity": 1.0
+      "retrieved": [],
+      "exact_match": false,
+      "jaccard_similarity": 0.0
     },
     {
       "query": "Give me the annual magic checkout plan and help integrating it",
@@ -35,12 +32,9 @@
         "rzp_magic_checkout_annual",
         "rzp_payment_gateway_setup"
       ],
-      "retrieved": [
-        "rzp_magic_checkout_annual",
-        "rzp_payment_gateway_setup"
-      ],
-      "exact_match": true,
-      "jaccard_similarity": 1.0
+      "retrieved": [],
+      "exact_match": false,
+      "jaccard_similarity": 0.0
     },
     {
       "query": "I want 5 mini card readers",
@@ -51,15 +45,9 @@
         "rzp_pos_mini",
         "rzp_pos_mini"
       ],
-      "retrieved": [
-        "rzp_pos_mini",
-        "rzp_pos_mini",
-        "rzp_pos_mini",
-        "rzp_pos_mini",
-        "rzp_pos_mini"
-      ],
-      "exact_match": true,
-      "jaccard_similarity": 1.0
+      "retrieved": [],
+      "exact_match": false,
+      "jaccard_similarity": 0.0
     },
     {
       "query": "Set up corporate cards for my team and vendor payments",
@@ -67,23 +55,18 @@
         "rzpx_corporate_card_activation",
         "rzpx_vendor_payments"
       ],
-      "retrieved": [
-        "rzpx_corporate_card_activation",
-        "rzpx_vendor_payments"
-      ],
-      "exact_match": true,
-      "jaccard_similarity": 1.0
+      "retrieved": [],
+      "exact_match": false,
+      "jaccard_similarity": 0.0
     },
     {
       "query": "I run a SaaS and need recurring billing",
       "expected": [
         "rzp_subscription_engine"
       ],
-      "retrieved": [
-        "rzp_subscription_engine"
-      ],
-      "exact_match": true,
-      "jaccard_similarity": 1.0
+      "retrieved": [],
+      "exact_match": false,
+      "jaccard_similarity": 0.0
     },
     {
       "query": "Load test my APIs and give me one smart POS",
@@ -120,24 +103,18 @@
         "rzp_pos_smart",
         "rzp_pos_smart"
       ],
-      "retrieved": [
-        "rzp_pos_smart",
-        "rzp_pos_smart",
-        "rzp_pos_smart"
-      ],
-      "exact_match": true,
-      "jaccard_similarity": 1.0
+      "retrieved": [],
+      "exact_match": false,
+      "jaccard_similarity": 0.0
     },
     {
       "query": "Looking for the enterprise subscription engine",
       "expected": [
         "rzp_subscription_engine"
       ],
-      "retrieved": [
-        "rzp_subscription_engine"
-      ],
-      "exact_match": true,
-      "jaccard_similarity": 1.0
+      "retrieved": [],
+      "exact_match": false,
+      "jaccard_similarity": 0.0
     },
     {
       "query": "D2C checkout solution with integration support",
@@ -145,23 +122,18 @@
         "rzp_magic_checkout_annual",
         "rzp_payment_gateway_setup"
       ],
-      "retrieved": [
-        "rzp_magic_checkout_annual",
-        "rzp_payment_gateway_setup"
-      ],
-      "exact_match": true,
-      "jaccard_similarity": 1.0
+      "retrieved": [],
+      "exact_match": false,
+      "jaccard_similarity": 0.0
     },
     {
       "query": "I need to pay vendors automatically",
       "expected": [
         "rzpx_vendor_payments"
       ],
-      "retrieved": [
-        "rzpx_vendor_payments"
-      ],
-      "exact_match": true,
-      "jaccard_similarity": 1.0
+      "retrieved": [],
+      "exact_match": false,
+      "jaccard_similarity": 0.0
     },
     {
       "query": "1 smart POS and 2 mini POS readers",
@@ -207,22 +179,18 @@
       "expected": [
         "rzpx_payroll_pro"
       ],
-      "retrieved": [
-        "rzpx_payroll_pro"
-      ],
-      "exact_match": true,
-      "jaccard_similarity": 1.0
+      "retrieved": [],
+      "exact_match": false,
+      "jaccard_similarity": 0.0
     },
     {
       "query": "I need the cheapest bluetooth card reader",
       "expected": [
         "rzp_pos_mini"
       ],
-      "retrieved": [
-        "rzp_pos_mini"
-      ],
-      "exact_match": true,
-      "jaccard_similarity": 1.0
+      "retrieved": [],
+      "exact_match": false,
+      "jaccard_similarity": 0.0
     },
     {
       "query": "SaaS billing automation and API optimization",
@@ -230,12 +198,9 @@
         "rzp_subscription_engine",
         "rzp_api_load_testing"
       ],
-      "retrieved": [
-        "rzp_subscription_engine",
-        "rzp_api_load_testing"
-      ],
-      "exact_match": true,
-      "jaccard_similarity": 1.0
+      "retrieved": [],
+      "exact_match": false,
+      "jaccard_similarity": 0.0
     }
   ]
 }

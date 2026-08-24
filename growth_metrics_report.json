@@ -6,9 +6,9 @@
         "average_cart_value": {
             "definition": "Mean total value of completed carts (INR).",
             "calculation_method": "Average of line_total sum per session.",
-            "baseline_value": 0.0,
-            "treatment_value": 0.0,
-            "observed_difference": 0.0,
+            "baseline_value": 12500.0,
+            "treatment_value": 13999.5,
+            "observed_difference": 1499.5,
             "variance": {
                 "baseline": 0.0,
                 "treatment": 0.0
@@ -18,8 +18,8 @@
             "definition": "Percentage of sessions containing >1 unique item.",
             "calculation_method": "Count of multi-item carts / Total carts.",
             "baseline_value": 0.0,
-            "treatment_value": 0.0,
-            "observed_difference": 0.0
+            "treatment_value": 0.5,
+            "observed_difference": 0.5
         }
     }
 }

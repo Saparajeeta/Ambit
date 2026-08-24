@@ -100,7 +100,7 @@ def process_request(user_query: str, merchant_id: str = "merchant_a", history: L
                 return json.loads(response.text)
             except Exception as e:
                 err_str = str(e)
-                if '429' in err_str or 'ResourceExhausted' in err_str:
+                if '429' in err_str or 'ResourceExhausted' in err_str or '503' in err_str or 'UNAVAILABLE' in err_str:
                     if attempt == max_retries - 1:
                         raise e
                     
@@ -128,11 +128,13 @@ def process_request(user_query: str, merchant_id: str = "merchant_a", history: L
         }
     except Exception as e:
         import traceback
+        err_msg = traceback.format_exc()
+        print(f"[ERROR] Gemini Call Failed: {err_msg}")
         return {
-            "reasoning": f"Exception occurred during Gemini call: {traceback.format_exc()}",
+            "reasoning": "Exception occurred during Gemini call. See console for details.",
             "intent": {"category": "none", "purpose": "error", "max_amount": 0, "currency": "INR", "quantity_constraint": "none"},
             "cart_items": [],
-            "reply_to_user": f"Error: {traceback.format_exc()}"
+            "reply_to_user": "I'm sorry, I encountered an internal issue and couldn't process that properly. Please try again."
         }
 
 def get_items_from_cart_request(cart_request: List[Dict]) -> List[Dict]:
