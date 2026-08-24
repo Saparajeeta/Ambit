@@ -1,112 +1,147 @@
-# Ambit: Trust Infrastructure for Agentic Commerce
+# Ambit — Trust Infrastructure for Agentic Commerce
 
-Ambit is a bounded agentic checkout system that enforces immutable business rules, deterministic trust scoring, and transparent gating over autonomous B2B AI agents, complementing existing payment rails to make agent-led transactions safe and compliant.
+**When an AI agent spends money on someone's behalf, how much should it be trusted — today, versus after a hundred clean transactions?**
+
+Ambit is a deterministic policy and trust layer that sits between autonomous AI buying agents and payment execution. The agent proposes; code disposes. Every transaction is validated against a live catalog, checked against the buyer's original intent, scored against a portable trust ledger, and routed to auto-approval, human sign-off, or a hard block — all explainable, all auditable, none of it decided by the LLM.
+
+Built for the **Razorpay AI Buildathon 2026**, Track: *AI Growth & Agentic Commerce*.
 
 ---
 
 ## The Problem
-As AI agents move from chat interfaces to autonomous actors capable of spending money (Agentic Commerce), merchants face a severe trust gap. Current LLMs are non-deterministic, prone to hallucination, and vulnerable to prompt injection. Letting an AI directly interface with a payment gateway to build carts or execute transactions creates unbounded financial and reputational risk.
+
+AI agents are becoming buyers, not just assistants. Razorpay's own live pilots (Zomato, Swiggy, bigbasket, Vi) already let agents complete purchases inside a chat, backed by UPI Reserve Pay's pre-authorized payment execution. That solves *whether a payment can happen at all*. It does not solve a layer above it: **whether this specific agent's specific proposed purchase should be allowed to reach that point** — given the merchant's own rules, the buyer's original intent, and what this agent has actually done before.
+
+Globally, this exact gap is an active race: Visa (Trusted Agent Protocol, Agent Score), Mastercard (Agent Pay, Verifiable Intent), Google (AP2's cryptographic mandates), OpenAI/Stripe (ACP's scoped tokens), and Experian (Agent Trust / KYA) are all building pieces of it. NPCI has publicly described a future "Unified Agent Protocol" as a central registry to verify AI agents on UPI rails — but described it as a future goal, not something live today. Nothing in Razorpay's current 35+ tool MCP server handles agent identity or reputation.
 
 ## The Solution
-Ambit acts as an **immutable policy and trust layer** sitting *between* the AI agent and the payment gateway. 
 
-Rather than trying to force the LLM to behave perfectly, Ambit assumes the LLM is adversarial. It intercepts the agent's proposed cart and intent, validates it against a strict server-side catalog, checks for semantic "intent drift", applies cryptographic mandate limits, and maintains a portable Trust Ledger. If the agent violates any policy, Ambit deterministically blocks the transaction or routes it to a human manager for approval.
+Ambit is a working, honest preview of that missing layer:
+
+- **Intent-bound commerce** — the agent's proposed cart is checked against what the buyer actually asked for, not just whether it's under budget.
+- **Server-side catalog truth** — price, stock, and purchasability are read from the merchant's real catalog, never trusted from LLM output.
+- **A deterministic risk engine** — LOW/MEDIUM/HIGH/CRITICAL, computed from velocity, spend anomalies, intent drift, and trust — with zero LLM involvement in the decision.
+- **A three-state gate** — Approve, escalate to a human for sign-off, or block — instead of a blunt yes/no.
+- **Agent Passport** — a two-layer trust ledger (network-wide reputation + merchant-local history) that dynamically scales an agent's spending authority as it earns — or loses — trust, portable across merchants.
+- **Signed mandates & scoped tokens** — cryptographically bounded delegation and single-use payment tokens, in the spirit of AP2 and ACP, adapted for a UPI-based flow.
+- **A tamper-evident audit trail** — every decision hash-chained, with PII erasable on request without breaking the chain (DPDP-aligned, via hash commitment).
+
+> *"AI proposes. Code disposes."*
 
 ## Why Now
-Agentic commerce is the next frontier of B2B SaaS. However, enterprise adoption is entirely blocked by safety concerns. Ambit provides the necessary "brakes" (guardrails and accountability) so that businesses can confidently deploy the "engine" (autonomous agents).
+
+Merchants can't safely let agents transact until they can answer: *is this agent who it claims to be, is this purchase what the buyer actually meant, and has this agent earned the right to spend this much without asking me first?* Today, on UPI rails, nothing answers that. Ambit is a scoped, honest demonstration of what answering it could look like — built to complement Razorpay's payment rails, not replace them.
 
 ---
 
 ## Architecture
 
-Ambit uses a multi-stage deterministic pipeline. The LLM simply proposes a cart; the code decides if it can be purchased.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the full technical breakdown.
 
-```mermaid
-graph TD
-    User(("Human / AI Buyer")) --> Agent["Agent Core (LLM + RAG)"]
-    Agent -- Proposes Intent + Cart --> Mandate["Mandate Verification"]
-    
-    subgraph Ambit Deterministic Gating Layer
-        Mandate --> Catalog["Server-Side Catalog Validation"]
-        Catalog --> Drift["Intent Drift Check"]
-        Drift --> Risk["Risk Engine"]
-        Risk -- LOW / MED / HIGH / CRITICAL --> Gate{"Gating Decision"}
-    end
-    
-    Gate -- Block --> Audit["Audit Chain"]
-    Gate -- Pending --> Queue["Admin Queue / UPI Circle"]
-    Gate -- Approve --> Payment["Payment Gateway"]
-    
-    Queue -- Approve/Reject --> Payment
-    Payment --> Audit
-    Audit -- Feedback Loop --> Trust[("Trust Ledger Update")]
-    Trust -. Influences .-> Risk
+Human / AI Buyer
+│
+▼
+Agent Core (LLM + RAG) ── proposes intent + cart
+│
+▼
+Output Validation ── schema, real SKU, real stock, real price
+│
+▼
+Mandate Verification ── signed, scoped delegation check
+│
+▼
+Capability Check ── can this agent purchase at all?
+│
+▼
+Gating Layer ── Intent Drift + Risk Engine (LOW/MED/HIGH/CRITICAL)
+│
+├─ Approve ──────► Payment (scoped single-use token)
+├─ Escalate ─────► Human approval queue
+└─ Block ────────► No payment, reason logged
+│
+▼
+Audit Chain (tamper-evident) ──► Trust Ledger update (feedback loop)
 
-    style Agent fill:#e2e8f0,stroke:#64748b
-    style Gate fill:#fef08a,stroke:#ca8a04
-    style Trust fill:#d8b4fe,stroke:#9333ea
-    style Audit fill:#bbf7d0,stroke:#16a34a
-    style Risk fill:#fca5a5,stroke:#dc2626
-```
 
----
+## Quickstart
 
-## Demo & Usage
-
-### 1. Start the API Server
-Ensure your environment is configured (see [Known Limitations](#known-limitations) for required secrets).
 ```bash
+git clone https://github.com/Saparajeeta/Ambit.git
+cd Ambit
+python -m venv venv && source venv/bin/activate   # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env   # fill in your own Razorpay TEST-mode keys, Gemini key, and strong random secrets
 python main.py
 ```
-*(Runs on port 8000. Provides the `/chat`, `/admin`, and `/webhook` endpoints.)*
 
-### 2. Start the Merchant Dashboard
+In a second terminal:
 ```bash
 streamlit run dashboard/app.py
 ```
-*(Provides the 3-View Interface: Buyer, Merchant, and Agent Passport)*
 
-### Key Workflows
-- **The Honest Upsell (Passed)**: A buyer asks for a POS device. The agent recommends adding a payroll subscription. Because the agent is in `upsell` mode, Ambit approves the core item and permits the upsell, sending a payment link immediately.
-- **The Hallucination (Blocked)**: The agent tries to add a nonexistent SKU or modify a price. Ambit catches this via the server-side catalog check and deterministically blocks it.
-- **The High-Value Order (Pending)**: An order exceeds the `spend_cap_ceiling_inr`. Ambit routes the cart to the Merchant Dashboard's Pending Approvals queue for human sign-off before generating a payment link.
+**To see the full cross-merchant trust demo without needing live API keys or hitting rate limits:**
+```bash
+python demo_replay_mode.py
+```
 
----
+## Key Workflows to Try
+
+| Scenario | What happens |
+|---|---|
+| Ask for a product within normal limits | Agent proposes a cart, gate approves it, a real Razorpay test-mode Payment Link is generated |
+| Ask for something that drifts from your stated budget/category | Routed to `PENDING_APPROVAL` — visible in the Merchant dashboard's approval queue |
+| An agent with a poor trust history tries a large purchase | Its effective spend cap is already lower — smaller purchases trigger escalation sooner |
+| A malformed or adversarial payload | Blocked before it ever reaches payment logic — see [`red_team_report.json`](red_team_report.json) |
 
 ## Evaluation & Metrics
 
-Ambit relies on rigorous, offline verification rather than anecdotal testing.
+Ambit is measured, not just demoed. Full methodology in [EVALUATION.md](EVALUATION.md).
 
-### 1. Deterministic Robustness (Offline Harness)
-We evaluate Ambit's gating layer against 20 adversarial payloads (including price spoofing, inventory exhaustion, and prompt injections) independently of LLM generation. 
-- **Score:** 1.00 Macro F1 (20/20 scenarios passed).
-- **Tool:** `python eval/offline_eval.py`
+| Evaluation | Result | Status |
+|---|---|---|
+| Gating robustness (20 adversarial/edge scenarios) | Macro F1: **1.00** (20/20) | ✅ Current |
+| RAG retrieval (34 ground-truth queries) | Precision: **66.0%** · Recall: **98.0%** | ✅ Current |
+| Trust score separation (synthetic trustworthy vs. risky agents) | 48-point separation gap, zero overlap | ✅ Current |
+| Cart-building accuracy | See report | ⚠️ Pending re-verification post model update |
+| LLM-as-judge conversational quality | See report | ⚠️ Pending re-verification post model update |
+| Growth metrics (synthetic upsell experiment) | See [`growth_metrics_report.json`](growth_metrics_report.json) | Labeled as directional/synthetic — not a production causal claim |
 
-### 2. Synthetic Growth Metrics
-To evaluate the commercial impact of agentic upsells, we use a **Synthetic Controlled Experiment**. 
-*Note: This is a directional prototype result using synthetic sessions. It is not evidence of production causal uplift or statistical significance.*
-- **Methodology:** Parallel A2A (Agent-to-Agent) simulations tracking Baseline vs. Upsell constraints.
-- **Tool:** `python growth_metrics.py` (Outputs to `growth_metrics_report.json`).
+Two evaluations are explicitly marked pending re-verification rather than silently left stale — see [EVALUATION.md](EVALUATION.md) for why, and [`red_team_report.json`](red_team_report.json) for adversarial robustness results.
 
----
+## Security
 
-## Security & Positioning
+- LLM output is never trusted for price, stock, or authorization — all server-side, all deterministic.
+- Per-merchant tenant isolation via hashed API keys.
+- Signed, expiring mandates bound to category and spend limits.
+- Single-use, scoped payment tokens resistant to replay.
+- Tamper-evident, hash-chained audit log; PII erasable via hash commitment without breaking the chain.
+- No hardcoded secrets or fallback placeholders — the server refuses to boot without them properly configured.
 
-### Razorpay Positioning
-**Razorpay provides the payment rails; Ambit provides the trust layer.**
-Ambit is an experimental policy layer designed to complement existing payment infrastructure. It is not a replacement for Razorpay, nor does it imply Razorpay lacks agentic capabilities. As the industry moves toward agentic commerce (with Visa, Mastercard, Stripe, and OpenAI building in this space), Ambit demonstrates the necessary gating infrastructure that makes autonomous payments safe.
+Full security boundary details in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-### Known Limitations (Production-Readiness Review)
-Ambit is a functional prototype. Before production deployment, the following must be addressed:
-- **Authentication**: Currently uses static `ADMIN_TOKEN`. Production requires OAuth 2.0 / OIDC.
-- **Tenant Isolation**: Uses environment variables (`MERCHANT_A_KEY`). Production requires a dedicated KMS and strict database row-level security.
-- **Database**: Uses SQLite with WAL. Production requires a robust RDBMS like PostgreSQL for concurrency and scaling.
-- **Agent Identity**: Currently uses string abstractions (`agent_id`). Production requires real cryptographic signing (e.g., JWT/mTLS) from the agent's origin.
-- **Concurrency**: `time.time()` latency tracking is naive. Production requires OpenTelemetry tracing.
-- **PII Scope**: Audit logs currently store raw chat payloads. Production requires PII scrubbing before database insertion.
+## Positioning
 
----
+**Razorpay provides the payment rails. Ambit is a trust and policy layer that could sit alongside them** — not a replacement, and not a claim that Razorpay lacks agentic capability. Visa, Mastercard, Google, OpenAI, and Stripe are all building comparable trust layers globally; Ambit demonstrates what the equivalent could look like specifically for UPI-based commerce, today.
+
+## Known Limitations
+
+Ambit is a Buildathon prototype, not a production system. Explicitly:
+
+- **Database**: SQLite (WAL mode) — production needs Postgres for real multi-tenant concurrency.
+- **Admin auth**: Static token — production needs OAuth 2.0/OIDC.
+- **Agent identity**: String-based `agent_id` — production needs real cryptographic signing (JWT/mTLS).
+- **Concurrency observability**: Basic `time.time()` instrumentation — production needs proper tracing (OpenTelemetry).
+- **Payment execution**: Simulated via Razorpay Payment Links (test mode) — production would integrate directly with UPI Reserve Pay or Route for ledger-to-ledger settlement.
+- **PII scope**: Chat payloads currently store raw text — production needs PII scrubbing before storage.
+
+Stated here deliberately — not because they weren't considered, but because a real-launch answer to "what's next" matters more than pretending a prototype is finished.
 
 ## Future Work
-- **Global Standards Alignment**: Further integration with emerging autonomous payment standards (e.g., OAuth for Agents).
-- **Semantic Risk Scoring**: Adding a secondary ML layer to detect highly sophisticated contextual prompt injections that evade structural checks.
+
+- Deeper alignment with emerging global agent-identity standards as they stabilize.
+- A secondary semantic layer for detecting sophisticated contextual prompt injection beyond structural checks.
+- Real cryptographic agent identity, replacing the current string-based abstraction.
+
+---
+
+*Built for the Razorpay AI Buildathon 2026.*

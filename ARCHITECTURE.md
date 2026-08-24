@@ -87,8 +87,6 @@ recency_factor = max(0.5, 1.0 − days_since_last_violation × 0.1)
 
 Effective score for gating = `(network_score × network_weight) + (local_score × (1 − network_weight))`, where each merchant configures how much it trusts the network vs. its own history with that agent. Every score is returned with a human-readable breakdown trace — never a bare number.
 
-**MCP Server Interface** (`mcp_server.py`) — A Model Context Protocol server exposing the core Ambit trust, directory, and intent functionalities as standardized tools for any external LLM/Agent (like Claude Desktop) to interact with the layer directly.
-
 **Payment** (`payments/razorpay_client.py`) — Razorpay Payment Links, test mode. Scoped single-use transaction tokens (inspired by OpenAI/Stripe ACP) prevent replay while preserving idempotency for legitimate retries.
 
 **Audit Chain** (`audit/logger.py`) — every event SHA-256 hash-chained to the previous entry; tampering is independently detectable via `/admin/verify-audit-integrity`. Customer PII is stored separately from what's hashed (hash commitment / crypto-shredding), so it can be deleted on request (DPDP-aligned) without invalidating the chain's integrity.
