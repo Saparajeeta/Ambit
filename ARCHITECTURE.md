@@ -112,3 +112,8 @@ Effective score for gating = `(network_score × network_weight) + (local_score �
 ## Production Gaps
 
 See "Known Limitations" in [README.md](README.md) for the honest list — database, auth, agent identity, observability, and PII handling all have named, specific production-readiness gaps rather than an implied "this is finished."
+
+## 8. Failure Modes
+
+### Gemini Safety Fallback and Timeouts
+During normal operation, if a live Gemini call exceeds the configured 180-second timeout—whether due to network latency or silent internal safety fallbacks triggered by edge-case prompts—the system will not hang indefinitely. Instead, the `process_request` logic catches the exception and returns a safe, hardcoded fallback response (an empty cart with a polite apology). This ensures the application remains responsive and the transaction gracefully fails closed, rather than deadlocking the user's session or the API gateway.

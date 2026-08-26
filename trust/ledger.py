@@ -87,8 +87,7 @@ def _compute_score_for_row(row) -> Tuple[float, List[str]]:
     else:
         # For local identity, we don't currently track detailed blocks/flags, 
         # so we fallback to a simpler metric or just return the stored score
-        # Since Phase 1 asks to rewrite the formula for the "Trust Engine", 
-        # the formula applies cleanly to the network passport.
+        # The scoring formula for the Trust Engine applies cleanly to the network passport.
         score = row["local_trust_score"]
         total = row["local_transaction_count"]
         trace.append(f"[INFO] Using stored local score: {score:.1f} ({total} transactions)")

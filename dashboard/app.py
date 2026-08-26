@@ -93,7 +93,7 @@ DB_PATH = os.path.join(os.path.dirname(__file__), '..', 'audit_logs_v2.db')
 
 # --- SIDEBAR ---
 with st.sidebar:
-    st.image("https://razorpay.com/assets/razorpay-logo-white.svg", width=150)
+    st.image("https://razorpay.com/assets/razorpay-logo.svg", width=150)
     st.title("Ambit")
     st.markdown("Trust infrastructure for agentic commerce.")
     st.divider()
@@ -112,10 +112,23 @@ with st.sidebar:
     # Hidden Demo Tools
     if st.checkbox("Show Demo Controls", value=False):
         st.session_state.agent_id = st.text_input("Active Agent ID", value=st.session_state.agent_id)
+        
+        st.markdown("---")
+        st.markdown("**Admin Controls**")
+        admin_token_input = st.text_input("Admin Token", type="password", help="Required to reset database")
+        
         if st.button("Reset DB"):
-            requests.post(f"{api_base}/admin/reset", headers={"X-Admin-Token": os.environ.get("ADMIN_TOKEN", "")}, json={"confirmation": "RESET"})
-            st.session_state.chat_history = []
-            st.rerun()
+            if not admin_token_input:
+                st.error("Please enter the Admin Token.")
+            else:
+                resp = requests.post(f"{api_base}/admin/reset", headers={"X-Admin-Token": admin_token_input}, json={"confirmation": "RESET"})
+                if resp.status_code == 200:
+                    st.success("Database reset successfully.")
+                    st.session_state.chat_history = []
+                    time.sleep(1)
+                    st.rerun()
+                else:
+                    st.error("Unauthorized: Invalid Admin Token.")
 
 # --- COMMERCE ---
 if page == "Commerce":

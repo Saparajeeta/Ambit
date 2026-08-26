@@ -32,7 +32,7 @@ def run_demo():
     # -------------------------------------------------------------
     # Session 1: Build trust at Merchant A
     # -------------------------------------------------------------
-    print("\n--- PHASE 1: Building Trust at Merchant A ---")
+    print("\n--- SCENARIO 1: Local Trust Acquisition at Merchant A ---")
     session_a = f"ai_buyer_{uuid.uuid4().hex[:8]}"
     merchant_a = "merchant_a"
     
@@ -53,7 +53,7 @@ def run_demo():
     # -------------------------------------------------------------
     # Session 2: Portable Trust at Merchant B
     # -------------------------------------------------------------
-    print("\n--- PHASE 2: Portable Trust at Merchant B ---")
+    print("\n--- SCENARIO 2: Network Trust Portability at Merchant B ---")
     print(f"[Identity] Re-using Agent Passport: {agent_id}")
     print("Since this agent has a successful prior transaction on the Ambit network, its effective trust score at Merchant B will reflect its good behavior at Merchant A.")
     

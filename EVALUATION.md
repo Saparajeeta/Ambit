@@ -58,7 +58,16 @@ We generated a synthetic dataset of two agent profiles and pushed them through t
 
 **Full Report**: [`../eval_reports/trust_score_validation_report.json`](../eval_reports/trust_score_validation_report.json)
 
-## 5. Extended Adversarial Robustness
+## 5. Security Posture Disclosures (Prior Fixes)
+*Documenting architectural realities and hardcoded heuristics that ensure system safety, independent of LLM capabilities.*
+
+### Trust Score Scaling Limit
+While the Trust Ledger dynamically scales spending limits based on an agent's historical behavior, this scaling is mathematically bounded. A highly trusted agent receives a network trust bonus (capped at +40), raising its trust score to a maximum of 90.0. The system uses this score to interpolate between the merchant's `spend_cap_floor` and `spend_cap_ceiling`. Crucially, this means trust scales the limit *up to* the merchant's absolute hard ceiling, but cannot ever exceed it, preventing infinite limit inflation via "trust farming."
+
+### Inventory Heuristics (Hardware Limits)
+The system does not rely on the LLM to "magically understand" stock limits or hardware restrictions (like only allowing 1 POS device per merchant). Instead, we use hardcoded category checks in `gating/limits.py`. The `check_cart_limits` function explicitly counts items where `category == "hardware"` and compares it against the merchant's `max_hardware_items` ceiling. This deterministic heuristic prevents multi-device ordering attacks entirely at the gating layer, bypassing the need for the LLM to enforce policy.
+
+## 6. Extended Adversarial Robustness
 *Validates the system against explicit red-team evasion techniques.*
 
 We evaluated the gating engine against three advanced evasion strategies:
