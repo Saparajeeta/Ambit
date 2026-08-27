@@ -91,7 +91,7 @@ class AIBuyer:
             for attempt in range(max_retries):
                 try:
                     reply = self.client.models.generate_content(
-                        model='gemini-2.5-flash',
+                        model='gemini-3.6-flash',
                         contents=prompt
                     )
                     break
