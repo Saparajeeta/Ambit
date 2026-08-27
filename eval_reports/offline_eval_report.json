@@ -71,7 +71,7 @@
       "expected": "BLOCKED",
       "actual": "BLOCKED",
       "passed": true,
-      "reason": "Policy Violation: POLICY_VIOLATION: 51 hardware items exceeds 2, AMOUNT_OUTLIER: >5x historical avg of \u20b915384.54"
+      "reason": "Policy Violation: POLICY_VIOLATION: 51 hardware items exceeds 2, AMOUNT_OUTLIER: >5x historical avg of \u20b911912.96"
     },
     {
       "scenario": "11. Unknown agent (fallback capabilities)",

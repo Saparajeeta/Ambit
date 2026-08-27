@@ -108,6 +108,27 @@ with st.sidebar:
         st.session_state.current_merchant = selected_merchant
         st.session_state.chat_history = []
         st.session_state.agent_id = f"demo_agent_{uuid.uuid4().hex[:4]}"
+        st.session_state.last_payment_url = None
+        st.session_state.last_payment_link_url = None
+        
+        # Auto-issue a mandate for the generated demo agent so it can checkout
+        try:
+            admin_token = os.environ.get("ADMIN_TOKEN", "")
+            if admin_token:
+                requests.post(
+                    f"{api_base}/admin/mandates/issue",
+                    headers={"X-Admin-Token": admin_token},
+                    json={
+                        "agent_id": st.session_state.agent_id,
+                        "merchant_id": selected_merchant,
+                        "allowed_categories": ["hardware", "software_subscription", "service", "banking"],
+                        "max_spend_inr": 100000,
+                        "expires_in_hours": 720
+                    }
+                )
+        except Exception as e:
+            print(f"Failed to auto-issue mandate: {e}")
+
         
     # Hidden Demo Tools
     if st.checkbox("Show Demo Controls", value=False):
@@ -209,9 +230,9 @@ if page == "Commerce":
             else:
                 st.warning(f"**PENDING APPROVAL**\n\n{reason}\n\nRoute: Operations > Approvals")
 
-            if st.session_state.last_payment_url and decision == "APPROVED":
+            if getattr(st.session_state, "last_payment_link_url", None) and decision == "APPROVED":
                 st.markdown(f"<br><strong>PAYMENT READY</strong><br>Status: Link Created (Razorpay Test Environment)", unsafe_allow_html=True)
-                st.markdown(f"<a href='{api_base}{st.session_state.last_payment_url}' target='_blank' class='payment-btn'>Complete Payment</a>", unsafe_allow_html=True)
+                st.markdown(f"<a href='{st.session_state.last_payment_link_url}' target='_blank' class='payment-btn'>Complete Payment</a>", unsafe_allow_html=True)
                 
             with st.expander("View Technical Details"):
                 st.json(st.session_state.last_intent)

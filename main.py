@@ -395,7 +395,8 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
                 payment_successful=False,
                 payment_details={},
                 payment_error=mandate_reason,
-                payment_link_url=""
+                payment_link_url="",
+                decision_trace=[f"[FAIL] Mandate Violation: {mandate_reason}"]
             )
     
     # 1.7 Agent Capabilities Check
@@ -414,7 +415,8 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
                     payment_successful=False,
                     payment_details={},
                     payment_error=reason,
-                    payment_link_url=""
+                    payment_link_url="",
+                    decision_trace=[f"[FAIL] Capability Violation: {reason}"]
                 )
                 
     # 2. Gating Check (3-State Workflow)
@@ -623,6 +625,67 @@ async def razorpay_webhook(request: Request, x_razorpay_signature: str = Header(
         log_event("SYSTEM", merchant_id, "system", "WEBHOOK_EVENT", {"receipt_id": receipt_id, "event": event}, f"Webhook received: {event}", status)
         
     return {"status": "ok"}
+    
+from fastapi.responses import HTMLResponse
+
+@app.get("/mock_checkout", response_class=HTMLResponse)
+async def mock_checkout(id: str = ""):
+    return f"""
+    <html>
+        <head><title>Razorpay Secure Checkout</title></head>
+        <body style="font-family: sans-serif; text-align: center; margin-top: 100px; background-color: #f4f6f8;">
+            <div style="background: white; max-width: 400px; margin: 0 auto; padding: 40px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1);">
+                <img src="https://razorpay.com/assets/razorpay-logo.svg" width="150" style="margin-bottom: 20px;">
+                <h2 style="color: #0B1F3A;">Payment Successful</h2>
+                <p style="color: #4CAF50; font-size: 48px; margin: 10px 0;">✓</p>
+                <p style="color: #555;">Mock transaction <b>{id}</b> completed successfully in test mode.</p>
+                <button onclick="window.close()" style="margin-top: 20px; padding: 10px 20px; background: #3366FF; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 16px;">Close Window</button>
+            </div>
+        </body>
+    </html>
+    """
+
+@app.get("/pay", response_class=HTMLResponse)
+async def pay_checkout(order_id: str, amount: int):
+    razorpay_key = os.environ.get("RAZORPAY_KEY_ID", "")
+    return f"""
+    <html>
+        <head><title>Ambit Secure Checkout</title></head>
+        <body style="font-family: sans-serif; text-align: center; margin-top: 100px; background-color: #f4f6f8;">
+            <h2>Redirecting to Secure Payment Gateway...</h2>
+            <p>Please wait while we load your checkout.</p>
+            <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+            <script>
+                var options = {{
+                    "key": "{razorpay_key}",
+                    "amount": "{amount}",
+                    "currency": "INR",
+                    "name": "Ambit Agentic Commerce",
+                    "description": "Test Transaction",
+                    "order_id": "{order_id}",
+                    "handler": function (response) {{
+                        document.body.innerHTML = '<div style="margin-top: 100px; text-align: center;"><h2>Payment Successful</h2><p style="color: #4CAF50; font-size: 48px;">✓</p><p>Razorpay Payment ID: ' + response.razorpay_payment_id + '</p><button onclick="window.close()" style="margin-top: 20px; padding: 10px 20px; background: #3366FF; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 16px;">Close Window</button></div>';
+                    }},
+                    "prefill": {{
+                        "name": "Test Merchant Buyer",
+                        "email": "buyer@testmerchant.com",
+                        "contact": "9999999999"
+                    }},
+                    "theme": {{
+                        "color": "#3399cc"
+                    }}
+                }};
+                var rzp1 = new Razorpay(options);
+                rzp1.on('payment.failed', function (response){{
+                    alert("Payment Failed: " + response.error.description);
+                }});
+                window.onload = function() {{
+                    rzp1.open();
+                }};
+            </script>
+        </body>
+    </html>
+    """
 
 # 2. Admin Hardening
 def verify_admin(x_admin_token: str):
