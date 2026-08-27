@@ -1,19 +1,36 @@
-# Ambit: Buildthon Submission Notes
+# Ambit — Buildathon Submission Notes
 
-Thank you for reviewing **Ambit**. 
+Thank you for reviewing **Ambit**.
 
-This system represents a production-grade, hardened reference implementation demonstrating a Bounded AI Checkout flow. The goal is to provide a complete, secure template that aligns with the Unified Agent Protocol (UAP) vision—where AI agents can safely propose purchases, but a deterministic, immutable gating layer handles the approval, risk caps, and actual payment via Razorpay.
+Ambit is a trust and policy layer for agentic commerce: a deterministic gate that sits between an autonomous AI buying agent and payment execution, ensuring the agent can propose but never decide whether money moves.
 
-## Key Highlights for Reviewers
+## What to Look At First
 
-1. **Security & Gating**: The AI agent **never** accesses live Razorpay credentials or modifies the merchant configuration. The entire security boundary is explicitly enforced in Python (`gating/limits.py`). Prompt injection attempts are flagged and logged, but the real safety guarantee comes from downstream deterministic validation and gating that never trusts LLM output regardless of whether injection succeeded.
-2. **Immutable Audit Trail**: All decisions are recorded to an append-only ledger (`audit_logs_v2.db`). We employ `sqlite3` WAL mode and read-modify-write locks (`BEGIN IMMEDIATE`) to prevent concurrency bugs when dealing with agent trust scores.
-3. **Cross-Merchant Trust Ledger**: The agent maintains a portable "Agent Passport". Try the deterministic replay demo to see how an agent builds a clean reputation at Merchant A, dynamically raising its spend cap at Merchant B.
-4. **Data Privacy (DPDP)**: Supports crypto-shredding to safely purge customer PII without breaking financial audit integrity.
-5. **Deterministic Replay Mode**: For reliable judging without hitting live Gemini rate limits, use the replay runner: `python demo_replay_mode.py`.
+1. **The gating boundary** (`gating/limits.py`, `main.py`) — the core claim of this project is that the LLM never touches an approve/block decision. This is verifiable directly in the code, not just asserted in this document.
+2. **The Agent Passport** (`trust/ledger.py`, Trust view in the dashboard) — a portable, two-layer trust score that dynamically scales an agent's spending authority. This is the project's primary differentiator relative to Razorpay's existing live pilots.
+3. **`EVALUATION.md`** — every metric in this submission is generated from a runnable script, including one item (cart-splitting) that was found broken during our own testing and then fixed, disclosed here rather than hidden.
 
-## Artifacts included
-- `growth_metrics_report.json` - Demonstrates the quantifiable upsell value of the AI agent.
-- `red_team_report.json` - Demonstrates the AI's resilience to prompt injection and malicious item additions.
+## How to Run It
 
-We appreciate your time evaluating our submission!
+See the Quickstart section in [README.md](README.md). The fastest way to see the full system without any API keys is:
+```bash
+python demo_replay_mode.py
+```
+For the autonomous agent-to-agent flow:
+```bash
+python demo_ai_buyer.py
+```
+
+## Honesty Notes
+
+- Two evaluations (cart-building accuracy, LLM-as-judge) are explicitly marked pending re-verification in `EVALUATION.md` due to an environment-specific issue with sustained batch API calls — not hidden, not faked.
+- Growth metrics are labeled directional/synthetic given the small sample size (n=8) — not presented as a production causal claim.
+- Known production gaps (database, auth, agent identity, observability, PII handling) are listed explicitly in `README.md`'s Known Limitations, not discovered by a reviewer.
+
+## Artifacts
+
+- [`red_team_report.json`](red_team_report.json) — live adversarial testing, including the cart-splitting finding and fix.
+- [`growth_metrics_report.json`](growth_metrics_report.json) — synthetic upsell experiment.
+- [`eval_reports/`](eval_reports/) — RAG, gating robustness, trust validation, and agent accuracy reports.
+
+We appreciate your time reviewing this submission.

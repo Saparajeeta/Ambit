@@ -1,6 +1,6 @@
 # Ambit — System Architecture
 
-Ambit is an application-level gating and trust-enforcement layer sitting between autonomous AI buying agents and payment execution. Deterministic, merchant-defined boundaries are enforced before any payment is attempted — the LLM proposes, it never decides.
+Ambit is an application-level gating and trust-enforcement layer between autonomous AI buying agents and payment execution. Deterministic, merchant-defined boundaries are enforced before any payment is attempted — the LLM proposes, it never decides.
 
 ## Request Flow
 
@@ -11,7 +11,7 @@ sequenceDiagram
     participant V as Output Validator
     participant M as Mandate Verification
     participant C as Capability Check
-    participant G as Gating Layer (Intent + Risk Engine)
+    participant G as Gating Layer (Intent + Risk + Cumulative Spend)
     participant P as Payment (Razorpay)
     participant L as Trust Ledger
     participant Au as Audit Chain
@@ -42,6 +42,7 @@ sequenceDiagram
     C->>G: Cart + intent
     G->>L: Fetch effective trust score (network + local blend)
     L-->>G: Trust score, scales spend/escalation caps
+    G->>G: Add session's cumulative recent spend (cart-splitting guard)
     G->>G: Check intent drift, velocity, amount anomaly
     G->>G: Assess risk: LOW / MEDIUM / HIGH / CRITICAL
 
@@ -52,18 +53,18 @@ sequenceDiagram
         G-->>B: PENDING_APPROVAL — routed to human queue
         G->>Au: Log decision + reasons
     else Within limits, LOW risk
-        G->>P: Create scoped, single-use payment token → Payment Link
-        P-->>G: Payment link
+        G->>P: Create scoped, single-use payment token → checkout
+        P-->>G: Payment confirmation
         G-->>B: APPROVED
         G->>Au: Log CLEAN transaction
     end
 
-    Au-->>L: Feedback loop — update trust score from outcome
+    Au-->>L: Feedback loop — update trust score from real outcome
 ```
 
 ## Core Components
 
-**Agent Core** (`agent/agent.py`) — Gemini-powered, retrieves relevant catalog items via ChromaDB, proposes a structured `{intent, cart_items, reasoning, reply_to_user}` object. Never sees or sets prices; never has write access to any business rule.
+**Agent Core** (`agent/agent.py`) — Gemini-powered, retrieves relevant catalog items via ChromaDB, proposes a structured `{intent, cart_items, reasoning, reply_to_user}` object. Native function calling is explicitly disabled — there is no function-calling attack surface in this implementation. Never sees or sets prices; never has write access to any business rule.
 
 **Output Validator** — rejects malformed schemas, hallucinated SKUs, non-purchasable items, and quantities exceeding real stock, before anything reaches gating.
 
@@ -72,11 +73,12 @@ sequenceDiagram
 **Capability Check** — explicit, merchant-configurable permission set per agent (`CAN_SEARCH`, `CAN_PURCHASE`, etc.), defaulting safely to full access unless a merchant opts into restriction.
 
 **Gating Layer** (`gating/limits.py`) — fully deterministic. Combines:
-- *Intent Drift* — does the proposed cart still match what the buyer originally asked for (category, budget)? Upsell-mode recommendations are evaluated separately so legitimate cross-sell isn't penalized as drift.
-- *Risk Engine* — velocity, spend anomalies vs. historical average, low-trust agents, all mapped to LOW/MEDIUM/HIGH/CRITICAL with explicit reason codes.
+- *Intent Drift* — does the proposed cart still match what the buyer originally asked for? Upsell-mode recommendations are evaluated against the primary item only, so legitimate cross-sell isn't penalized as drift.
+- *Session-level cumulative spend* — a rolling-window sum of a session's recently approved transactions, added to the current request's total before checking caps. This closes a cart-splitting bypass found during red-team testing (see [EVALUATION.md](EVALUATION.md)).
+- *Risk Engine* — velocity, spend anomalies vs. historical average, low-trust agents, mapped to LOW/MEDIUM/HIGH/CRITICAL with explicit reason codes.
 - *Trust-scaled caps* — spend and escalation ceilings scale between merchant-configured floor/ceiling based on the agent's current effective trust score.
 
-**Agent Passport / Trust Ledger** (`trust/ledger.py`) — two layers: a network-wide passport (portable across merchants) and a merchant-local identity. Note: The trust score itself is a deterministic arithmetic scalar, not an independently cryptographically verifiable credential (unlike the audit log and mandates). Formula:
+**Agent Passport / Trust Ledger** (`trust/ledger.py`) — two layers: a network-wide passport (portable across merchants) and a merchant-local identity.
 
 score = 50 + min(success_rate_weighted, 40) − penalty_weighted
 
@@ -85,13 +87,17 @@ penalty_weighted = (blocked × 15 + flagged × 5) × recency_factor
 recency_factor = max(0.5, 1.0 − days_since_last_violation × 0.1)
 
 
-Effective score for gating = `(network_score × network_weight) + (local_score × (1 − network_weight))`, where each merchant configures how much it trusts the network vs. its own history with that agent. Every score is returned with a human-readable breakdown trace — never a bare number.
+Effective score for gating = `(network_score × network_weight) + (local_score × (1 − network_weight))`, merchant-configurable. The score is persisted to the database on every update — not just computed on demand — so any direct lookup (including the Agentic Directory endpoint) always reflects the agent's real current standing. Every score returns with a human-readable breakdown, never a bare number.
 
-**Payment** (`payments/razorpay_client.py`) — Razorpay Payment Links, test mode. Scoped single-use transaction tokens (inspired by OpenAI/Stripe ACP) prevent replay while preserving idempotency for legitimate retries.
+**Payment** (`payments/razorpay_client.py`) — Razorpay, test mode. Scoped single-use transaction tokens (inspired by OpenAI/Stripe ACP) prevent replay while preserving idempotency for legitimate retries. A separate `Idempotency-Key` header, when supplied, deduplicates identical requests entirely — a repeated request returns the original cached response rather than reprocessing.
 
 **Audit Chain** (`audit/logger.py`) — every event SHA-256 hash-chained to the previous entry; tampering is independently detectable via `/admin/verify-audit-integrity`. Customer PII is stored separately from what's hashed (hash commitment / crypto-shredding), so it can be deleted on request (DPDP-aligned) without invalidating the chain's integrity.
 
+**Autonomous Buyer Agent** (`buyer_agent/`, `demo_ai_buyer.py`) — a second, independent Gemini agent representing an AI buyer with its own goal and budget, calling the exact same `/chat` endpoint as a human — no privileged path, no special treatment. Proves the gating layer holds regardless of who, or what, is on the other end of the request.
+
 **Agentic Directory** (`GET /directory/agent/{id}`) — pre-transaction lookup of an agent's standing, inspired by Visa's Agentic Directory concept.
+
+**Merchant Agent-Readiness** (`growth/readiness.py`) — a structural heuristic score (metadata completeness, inventory freshness, purchasability, category tagging) computed directly from the merchant's real catalog data — not a learned or semantic quality signal.
 
 ## Security Boundaries
 
@@ -99,21 +105,20 @@ Effective score for gating = `(network_score × network_weight) + (local_score �
 - No secret ever has a code-level fallback — the server refuses to boot if `ADMIN_TOKEN`, `MANDATE_SECRET_KEY`, or `RAZORPAY_WEBHOOK_SECRET` are missing or match a known placeholder.
 - Webhook signatures are HMAC-verified before any event is trusted.
 - Rate limiting on both `/chat` (per-session and per-IP) and admin endpoints.
-- Prompt injection attempts are flagged and logged — but the actual safety guarantee is downstream: deterministic validation and gating never trust LLM output, injected or not.
+- Prompt injection attempts are flagged and logged — the actual safety guarantee is downstream: deterministic validation and gating never trust LLM output, injected or not.
+
+## Failure Modes
+
+If the Gemini API times out or errors mid-request, `agent.py`'s call is wrapped in a bounded timeout with exponential backoff on retryable errors (rate limits, transient unavailability). If it still cannot complete, the system returns a safe, explicit fallback reply and an empty cart — it never hangs indefinitely, and it never guesses at what the agent might have intended. No cart, no gating decision, and no payment are ever produced from an incomplete or failed LLM call.
 
 ## Data Model (SQLite, WAL mode)
 
-`merchant_config` · `agent_passport` (network) · `agent_identities` (local) · `agent_mandates` · `transaction_tokens` · `pending_approvals` · `logs` (hash-chained audit) · `chat_history`
+`merchant_config` · `agent_passport` (network) · `agent_identities` (local) · `agent_mandates` · `transaction_tokens` · `idempotency_keys` · `pending_approvals` · `logs` (hash-chained audit) · `chat_history`
 
 ## Deliberately Not Adopted
 
-**ERC-8004 / x402** (blockchain-based agent identity) — Razorpay's rails are UPI/NPCI-based, not blockchain. Adopting a blockchain identity layer here would be a domain mismatch, not a strength — noted explicitly rather than silently avoided.
+**ERC-8004 / x402** (blockchain-based agent identity) — Razorpay's rails are UPI/NPCI-based, not blockchain. Adopting a blockchain identity layer here would be a domain mismatch, not a strength.
 
 ## Production Gaps
 
-See "Known Limitations" in [README.md](README.md) for the honest list — database, auth, agent identity, observability, and PII handling all have named, specific production-readiness gaps rather than an implied "this is finished."
-
-## 8. Failure Modes
-
-### Gemini Safety Fallback and Timeouts
-During normal operation, if a live Gemini call exceeds the configured 180-second timeout—whether due to network latency or silent internal safety fallbacks triggered by edge-case prompts—the system will not hang indefinitely. Instead, the `process_request` logic catches the exception and returns a safe, hardcoded fallback response (an empty cart with a polite apology). This ensures the application remains responsive and the transaction gracefully fails closed, rather than deadlocking the user's session or the API gateway.
+See "Known Limitations" in [README.md](README.md) — database, auth, tenant isolation, agent identity, observability, and PII handling all have named, specific production-readiness gaps.
