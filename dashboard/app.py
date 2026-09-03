@@ -98,7 +98,7 @@ with st.sidebar:
     st.markdown("Trust infrastructure for agentic commerce.")
     st.divider()
     
-    page = st.radio("Navigation", ["Commerce", "Growth", "Trust", "Merchant", "Operations"])
+    page = st.radio("Navigation", ["Commerce", "Growth", "Trust", "Merchant", "Operations", "Wind Tunnel"])
     st.divider()
     
     selected_merchant = st.selectbox("Active Merchant", ["merchant_a", "merchant_b"], help="Switch context")
@@ -238,6 +238,39 @@ if page == "Commerce":
                 st.json(st.session_state.last_intent)
                 for t in trace:
                     st.write(t)
+
+# --- WIND TUNNEL ---
+elif page == "Wind Tunnel":
+    st.title("Catalog Wind Tunnel (Growth)")
+    st.markdown("Directional A/B simulation: testing AI-rewritten product listings with synthetic AI buyers.")
+    
+    report_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "eval_reports", "wind_tunnel_report.json")
+    if os.path.exists(report_path):
+        with open(report_path, "r") as f:
+            report = json.load(f)
+            
+        st.warning(f"**Disclaimer:** {report['summary']}")
+        
+        st.subheader(f"SKU: `{report['sku']}`")
+        
+        col1, col2 = st.columns(2)
+        with col1:
+            st.markdown("#### Baseline (Original)")
+            st.info(report['original_description'])
+            st.metric("Avg Cart Value", f"₹{report['baseline_metrics']['average_cart_value']:.2f}")
+            st.metric("Attach Rate", f"{report['baseline_metrics']['attach_rate']*100:.1f}%")
+            st.metric("Conversion Rate", f"{report['baseline_metrics']['conversion_rate']*100:.1f}%")
+            
+        with col2:
+            st.markdown("#### Variant (AI-Rewritten)")
+            st.success(report['variant_description'])
+            st.metric("Avg Cart Value", f"₹{report['variant_metrics']['average_cart_value']:.2f}", delta=f"₹{report['variant_metrics']['average_cart_value'] - report['baseline_metrics']['average_cart_value']:.2f}")
+            st.metric("Attach Rate", f"{report['variant_metrics']['attach_rate']*100:.1f}%", delta=f"{(report['variant_metrics']['attach_rate'] - report['baseline_metrics']['attach_rate'])*100:.1f}%")
+            st.metric("Conversion Rate", f"{report['variant_metrics']['conversion_rate']*100:.1f}%", delta=f"{(report['variant_metrics']['conversion_rate'] - report['baseline_metrics']['conversion_rate'])*100:.1f}%")
+            
+        st.caption(f"Tested with {report['sessions_per_variant']} synthetic buyer sessions per variant ({report['total_sessions']} total).")
+    else:
+        st.info("No Wind Tunnel experiment has been run yet. Run `eval/wind_tunnel.py` to generate the report.")
 
 # --- GROWTH ---
 elif page == "Growth":

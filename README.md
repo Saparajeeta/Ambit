@@ -135,6 +135,9 @@ Identity, capabilities, and portable trust score for any agent in the network.
 Every decision, timestamped and reasoned, with a live approval queue.
 ![Operations](screenshots/operations_audit.png)
 
+### Catalog Wind Tunnel (Growth)
+A directional A/B simulation harness that tests whether an AI-rewritten product listing performs better with synthetic AI buyer agents than the current listing, before any changes are made to the live catalog. It is a directional/synthetic prototype and not evidence of real-world causal conversion lift. See the results in [`eval_reports/wind_tunnel_report.json`](eval_reports/wind_tunnel_report.json).
+
 ## Evaluation & Metrics
 
 Ambit is measured, not just demoed. Full methodology, including what's still pending and why, in [EVALUATION.md](EVALUATION.md).

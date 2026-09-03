@@ -51,6 +51,14 @@ Explicitly labeled as directional and synthetic — not evidence of production c
 - **Attach rate uplift: +0.50** vs. baseline
 - Full report: [`growth_metrics_report.json`](growth_metrics_report.json)
 
+### Catalog Wind Tunnel (Growth)
+A directional synthetic A/B test was run on SKU `rzp_pos_smart` using 10 synthetic buyer sessions per variant.
+- **Baseline (Original Description)**: Conversion Rate: 30.0%, Attach Rate: 0.0%, Avg Cart Value: ₹16250.00
+- **Variant (AI-Rewritten Description)**: Conversion Rate: 20.0%, Attach Rate: 0.0%, Avg Cart Value: ₹2500.00
+- **Summary**: Directional prototype result; N=10 synthetic sessions per variant. Not evidence of real-world causal conversion lift or statistical significance.
+
+*(Note: These numbers reflect the real execution of `eval/wind_tunnel.py` during evaluation, including API rate limit interference which affected the variant's simulated conversion rates.)*
+
 ## Changelog — Disclosed Fixes
 
 In the interest of transparency, the following issues were found during development and fixed — noted here rather than left silent:

@@ -99,6 +99,8 @@ Effective score for gating = `(network_score × network_weight) + (local_score �
 
 **Merchant Agent-Readiness** (`growth/readiness.py`) — a structural heuristic score (metadata completeness, inventory freshness, purchasability, category tagging) computed directly from the merchant's real catalog data — not a learned or semantic quality signal.
 
+**Catalog Wind Tunnel** (`eval/wind_tunnel.py`) — a directional A/B simulation harness that reuses the synthetic buyer simulation pattern from `growth_metrics.py`. It temporarily injects an AI-rewritten product listing (in-memory, without permanently mutating the catalog) to measure synthetic conversion lift. This sits *alongside* the trust/gating layer as a Growth feature, without modifying or bypassing any core security controls.
+
 ## Security Boundaries
 
 - Tenant isolation: every `/chat` call requires a per-merchant key, hashed and verified before any logic runs.

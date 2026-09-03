@@ -1,0 +1,18 @@
+{
+    "sku": "rzp_pos_smart",
+    "original_description": "Android-based smart POS terminal for accepting cards, UPI, and wallets in-store.",
+    "variant_description": "Product Name: Razorpay Smart POS Device\nProduct Category: Point of Sale (POS) Terminal\nOperating System: Android\n\nPrimary Use Case:\n- Processing in-person, brick-and-mortar retail transactions at physical points of sale.\n\nSupported Payment Compatibility:\n- Payment Cards (Credit and Debit Cards)\n- UPI (Unified Payments Interface)\n- Digital Wallets\n\nTarget Deployment Environment:\n- In-store merchant checkout counters and physical retail environments.",
+    "sessions_per_variant": 10,
+    "total_sessions": 20,
+    "summary": "Directional prototype result; N=10 synthetic sessions per variant. Not evidence of real-world causal conversion lift or statistical significance.",
+    "baseline_metrics": {
+        "conversion_rate": 0.3,
+        "average_cart_value": 16250.0,
+        "attach_rate": 0.0
+    },
+    "variant_metrics": {
+        "conversion_rate": 0.2,
+        "average_cart_value": 2500.0,
+        "attach_rate": 0.0
+    }
+}
