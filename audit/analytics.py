@@ -159,3 +159,26 @@ def get_approval_metrics(merchant_id: str) -> dict:
         metrics[r['status']] = r['count']
         
     return metrics
+def get_liability_summary(merchant_id: str) -> dict:
+    conn = get_connection()
+    cursor = conn.cursor()
+    # Try querying the column. If it was just added and no records exist, this is fine.
+    try:
+        cursor.execute("SELECT liability_determination, COUNT(*) as count FROM logs WHERE merchant_id = ? AND liability_determination IS NOT NULL GROUP BY liability_determination", (merchant_id,))
+        rows = cursor.fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+    conn.close()
+    
+    summary = {
+        "AGENT_WITHIN_MANDATE": 0,
+        "AGENT_TRUST_ESCALATED": 0,
+        "MERCHANT_CONFIGURATION": 0,
+        "MANUAL_OVERRIDE": 0
+    }
+    for r in rows:
+        liability = r['liability_determination']
+        if liability in summary:
+            summary[liability] = r['count']
+            
+    return summary

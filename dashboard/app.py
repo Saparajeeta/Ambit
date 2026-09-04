@@ -20,7 +20,7 @@ except ImportError:
 
 from audit.analytics import (
     get_commerce_overview, get_agent_funnel, get_recommendation_intelligence,
-    get_trust_metrics, get_approval_metrics
+    get_trust_metrics, get_approval_metrics, get_liability_summary
 )
 
 load_dotenv(override=True)
@@ -405,6 +405,19 @@ elif page == "Operations":
     except Exception:
         st.error("Provide a valid Admin token to view approvals.")
         
+    st.divider()
+    st.subheader("Liability Attribution Ledger")
+    st.markdown("*In a dispute, this shows who bore responsibility for an agent-initiated transaction, and why. This aligns with public industry positions (e.g., Razorpay, Visa, Amex) that agentic shopping doesn't fundamentally change underlying commercial liability rules.*")
+    
+    liability_data = get_liability_summary(selected_merchant)
+    if any(liability_data.values()):
+        import pandas as pd
+        ldf = pd.DataFrame(list(liability_data.items()), columns=["Category", "Count"])
+        st.bar_chart(ldf.set_index("Category"))
+    else:
+        st.info("No approved transactions available for liability attribution.")
+        
+    st.divider()
     st.subheader("Audit Trail (Live Data)")
     if os.path.exists(DB_PATH):
         conn = sqlite3.connect(DB_PATH)

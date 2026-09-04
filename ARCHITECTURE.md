@@ -113,6 +113,17 @@ Effective score for gating = `(network_score × network_weight) + (local_score �
 
 If the Gemini API times out or errors mid-request, `agent.py`'s call is wrapped in a bounded timeout with exponential backoff on retryable errors (rate limits, transient unavailability). If it still cannot complete, the system returns a safe, explicit fallback reply and an empty cart — it never hangs indefinitely, and it never guesses at what the agent might have intended. No cart, no gating decision, and no payment are ever produced from an incomplete or failed LLM call.
 
+## Liability Attribution Ledger
+
+Every approved transaction is deterministically classified into one of four liability buckets, computed *after* a gating decision is made (the field never influences the decision itself):
+
+1. **`AGENT_WITHIN_MANDATE`**: Agent-initiated (`ai_buyer`, `mcp_agent`), approved without needing trust-based cap escalation (cart value ≤ baseline floor).
+2. **`AGENT_TRUST_ESCALATED`**: Agent-initiated, approved *specifically* because the trust score unlocked a cap above the baseline floor.
+3. **`MERCHANT_CONFIGURATION`**: Human-initiated (`human`), relying purely on the merchant's static configured limits. (By construction, agent transactions can never bypass their mandates to fall into this category).
+4. **`MANUAL_OVERRIDE`**: Admin-approved from the pending queue.
+
+This field (`liability_determination`) is appended to the tamper-evident hash chain in a backward-compatible manner.
+
 ## Data Model (SQLite, WAL mode)
 
 `merchant_config` · `agent_passport` (network) · `agent_identities` (local) · `agent_mandates` · `transaction_tokens` · `idempotency_keys` · `pending_approvals` · `logs` (hash-chained audit) · `chat_history`

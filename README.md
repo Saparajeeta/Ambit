@@ -33,6 +33,8 @@ Ambit assumes the LLM is adversarial by default, not well-behaved by default. It
 
 Merchants can't safely let agents transact until they can answer: *is this agent who it claims to be, is this purchase what the buyer actually meant, and has this agent earned the right to spend this much without asking me first?* Today, on UPI rails, nothing answers that. Ambit is a scoped, honest demonstration of what answering it could look like — built to complement Razorpay's payment rails, not replace them.
 
+**Why Liability Attribution Matters:** Trust and liability remains the #1 barrier to agentic commerce, cited by 87% of surveyed CTOs and heads of payments in 2026. This isn't a theoretical problem; Amex, Visa, and Mastercard have all shipped agent-transaction trust and protection products in 2026. Ambit provides a deterministic Liability Attribution Ledger to clearly define who bears responsibility for an agent-initiated transaction in a dispute.
+
 ---
 
 ## Architecture

@@ -433,6 +433,19 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
     
     total_latency_ms = int((time.time() - start_time) * 1000)
     
+    liability_determination = None
+    if gating_state == "APPROVED":
+        if actor_type in ("ai_buyer", "mcp_agent"):
+            merchant_cfg = get_merchant_config(merchant_id)
+            floor = merchant_cfg.get("spend_cap_floor_inr", 0) if merchant_cfg else 0
+            total_spend = sum(item.get("line_total", 0) for item in cart_items)
+            if total_spend > floor:
+                liability_determination = "AGENT_TRUST_ESCALATED"
+            else:
+                liability_determination = "AGENT_WITHIN_MANDATE"
+        elif actor_type == "human":
+            liability_determination = "MERCHANT_CONFIGURATION"
+    
     log_event(
         session_id=session_id,
         merchant_id=merchant_id,
@@ -449,7 +462,8 @@ async def chat_endpoint(req: ChatRequest, request: Request, x_merchant_key: str 
             }
         },
         reason=gating_reason,
-        status=gating_state
+        status=gating_state,
+        liability_determination=liability_determination
     )
     
     total_inr = sum(item.get("line_total", 0) for item in cart_items)
@@ -780,7 +794,8 @@ async def approve_cart(approval_id: str, request: Request, x_admin_token: Option
         if success and payment_link.get("short_url"):
             payment_link_url = payment_link.get("short_url")
 
-    log_event("SYSTEM", "SYSTEM", "admin", "APPROVAL_WORKFLOW", {"approval_id": approval_id}, "Admin approved pending cart.", "SUCCESS")
+    merchant_id_for_log = approval["merchant_id"] if approval else "SYSTEM"
+    log_event("SYSTEM", merchant_id_for_log, "admin", "APPROVAL_WORKFLOW", {"approval_id": approval_id}, "Admin approved pending cart.", "SUCCESS", liability_determination="MANUAL_OVERRIDE")
     return {"status": "success", "message": f"Approved {approval_id}", "payment_link_url": payment_link_url}
 
 @app.post("/admin/reject/{approval_id}")

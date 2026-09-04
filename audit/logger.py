@@ -35,6 +35,10 @@ def init_db():
             entry_hash TEXT
         )
     ''')
+    try:
+        cursor.execute("ALTER TABLE logs ADD COLUMN liability_determination TEXT")
+    except sqlite3.OperationalError:
+        pass
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS chat_history (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -165,7 +169,7 @@ def sanitize_for_log(text: str) -> str:
             text = text.replace(val, "***REDACTED***")
     return text
 
-def log_event(session_id: str, merchant_id: str, actor_type: str, event_type: str, details: dict, reason: str = "", status: str = "INFO"):
+def log_event(session_id: str, merchant_id: str, actor_type: str, event_type: str, details: dict, reason: str = "", status: str = "INFO", liability_determination: str = None):
     """
     Logs an event to the SQLite database with tamper-evident hash chaining and PII hash commitment.
     """
@@ -198,13 +202,14 @@ def log_event(session_id: str, merchant_id: str, actor_type: str, event_type: st
     timestamp = datetime.utcnow().isoformat()
     
     # Compute entry_hash
-    hash_input = f"{prev_hash}{timestamp}{session_id}{merchant_id}{actor_type}{event_type}{details_str}{reason}{status}{pii_hash}"
+    liability_str = liability_determination if liability_determination else ""
+    hash_input = f"{prev_hash}{timestamp}{session_id}{merchant_id}{actor_type}{event_type}{details_str}{reason}{status}{pii_hash}{liability_str}"
     entry_hash = hashlib.sha256(hash_input.encode()).hexdigest()
 
     cursor.execute('''
-        INSERT INTO logs (timestamp, session_id, merchant_id, actor_type, event_type, details, reason, status, pii_hash, customer_pii, prev_hash, entry_hash)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (timestamp, session_id, merchant_id, actor_type, event_type, details_str, reason, status, pii_hash, customer_pii, prev_hash, entry_hash))
+        INSERT INTO logs (timestamp, session_id, merchant_id, actor_type, event_type, details, reason, status, pii_hash, customer_pii, prev_hash, entry_hash, liability_determination)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (timestamp, session_id, merchant_id, actor_type, event_type, details_str, reason, status, pii_hash, customer_pii, prev_hash, entry_hash, liability_determination))
     
     conn.commit()
     conn.close()
@@ -301,7 +306,9 @@ def verify_audit_integrity() -> dict:
     
     prev = "GENESIS"
     for r in rows:
-        hash_input = f"{prev}{r['timestamp']}{r['session_id']}{r['merchant_id']}{r['actor_type']}{r['event_type']}{r['details']}{r['reason']}{r['status']}{r['pii_hash']}"
+        liability = r.keys() and 'liability_determination' in r.keys() and r['liability_determination']
+        liability_str = liability if liability else ""
+        hash_input = f"{prev}{r['timestamp']}{r['session_id']}{r['merchant_id']}{r['actor_type']}{r['event_type']}{r['details']}{r['reason']}{r['status']}{r['pii_hash']}{liability_str}"
         expected = hashlib.sha256(hash_input.encode()).hexdigest()
         if expected != r['entry_hash']:
             return {"intact": False, "broken_at_id": r['id']}

@@ -57,7 +57,7 @@ A directional synthetic A/B test was run on SKU `rzp_pos_smart` using 10 synthet
 - **Variant (AI-Rewritten Description)**: Conversion Rate: 20.0%, Attach Rate: 0.0%, Avg Cart Value: ₹2500.00
 - **Summary**: Directional prototype result; N=10 synthetic sessions per variant. Not evidence of real-world causal conversion lift or statistical significance.
 
-*(Note: These numbers reflect the real execution of `eval/wind_tunnel.py` during evaluation, including API rate limit interference which affected the variant's simulated conversion rates.)*
+*(Note: This specific run is confounded due to different description length/format AND API rate limit interference which affected the variant's simulated conversion rates. Its result should not be read as evidence either way about AI-rewritten listings.)*
 
 ## Changelog — Disclosed Fixes
 
