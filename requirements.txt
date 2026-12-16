@@ -1,6 +1,7 @@
 fastapi==0.111.0
 uvicorn>=0.31,<1
 razorpay==1.4.1
+setuptools>=77.0.3,<81   # razorpay 1.4.1 imports pkg_resources, removed in setuptools 82+ (torch needs >=77)
 google-genai>=1.0.0
 streamlit==1.36.0
 python-dotenv==1.0.1
