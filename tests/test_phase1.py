@@ -96,14 +96,14 @@ def test_capability_enforcement():
     conn.commit()
     conn.close()
     
-    with patch("main.process_request") as mock_process, patch("main.verify_agent_mandate") as mock_mandate:
+    with patch("main.process_request") as mock_process, patch("checkout.service.mandates.resolve_mandate") as mock_mandate:
         mock_process.return_value = {
             "reasoning": "Test",
             "intent": {"category": "hardware", "max_amount": 50000},
             "cart_items": [{"sku": "rzp_pos_smart", "quantity": 1}],
             "reply_to_user": "Here you go."
         }
-        mock_mandate.return_value = (True, "")
+        mock_mandate.return_value = (True, "", "")
         
         # Test restricted agent
         resp1 = client.post("/chat", json={

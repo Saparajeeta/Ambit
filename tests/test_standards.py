@@ -123,11 +123,19 @@ def test_webhook_single_use_token():
     secret = "test_webhook".encode()
     signature = hmac.new(secret, body, hashlib.sha256).hexdigest()
     
-    res = client.post("/webhooks/razorpay", data=body, headers={"X-Razorpay-Signature": signature})
+    res = client.post("/webhooks/razorpay", data=body,
+                      headers={"X-Razorpay-Signature": signature, "X-Razorpay-Event-Id": "evt_first"})
     assert res.status_code == 200
     
-    # Simulate double-use (retry webhook)
-    res2 = client.post("/webhooks/razorpay", data=body, headers={"X-Razorpay-Signature": signature})
+    # Razorpay re-delivers the SAME event (same x-razorpay-event-id): acknowledged, not an error.
+    res_retry = client.post("/webhooks/razorpay", data=body,
+                            headers={"X-Razorpay-Signature": signature, "X-Razorpay-Event-Id": "evt_first"})
+    assert res_retry.status_code == 200
+    assert res_retry.json()["status"] == "duplicate"
+
+    # A DIFFERENT event trying to consume the already-used single-use token is an attack/bug: rejected.
+    res2 = client.post("/webhooks/razorpay", data=body,
+                       headers={"X-Razorpay-Signature": signature, "X-Razorpay-Event-Id": "evt_second"})
     assert res2.status_code == 400
     assert "Transaction token already used" in res2.json()["detail"]
 
@@ -143,9 +151,17 @@ def test_agent_directory():
     conn.commit()
     conn.close()
     
+    # Reputation attached to a bare string is not "Verified": it needs a registered key.
     res = client.get(f"/directory/agent/{agent_id}")
     assert res.status_code == 200
     data = res.json()
     assert data["agent_id"] == agent_id
-    assert data["verification_status"] == "Verified"
+    assert data["verification_status"] == "Reputation only (no registered key)"
     assert data["network_trust_score"] == 85.0
+
+    from identity.client import AgentSigner
+    from identity.agents import register_agent_key
+    register_agent_key(agent_id, AgentSigner.generate().public_key_b64)
+    data = client.get(f"/directory/agent/{agent_id}").json()
+    assert data["verification_status"] == "Verified"
+    assert data["cryptographic_identity"] == "registered"

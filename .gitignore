@@ -15,4 +15,5 @@ config/tuned_params.py
 DEPLOYMENT.md
 growth_metrics_output.txt
 agent_debug.log
-scratch/
+scratch/server.log
+red_team_output.txt

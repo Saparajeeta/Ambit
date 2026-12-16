@@ -18,6 +18,7 @@ try:
 except ImportError:
     from config.tuned_params_example import MERCHANT_A_KEY, MERCHANT_B_KEY
 
+from identity.client import AgentSigner
 from audit.analytics import (
     get_commerce_overview, get_agent_funnel, get_recommendation_intelligence,
     get_trust_metrics, get_approval_metrics, get_liability_summary
@@ -89,7 +90,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 api_base = os.environ.get("API_BASE_URL", "http://localhost:8000")
-DB_PATH = os.path.join(os.path.dirname(__file__), '..', 'audit_logs_v2.db')
+DB_PATH = os.environ.get('AMBIT_DB_PATH') or os.path.join(os.path.dirname(__file__), '..', 'audit_logs_v2.db')
 
 # --- SIDEBAR ---
 with st.sidebar:
@@ -98,7 +99,7 @@ with st.sidebar:
     st.markdown("Trust infrastructure for agentic commerce.")
     st.divider()
     
-    page = st.radio("Navigation", ["Commerce", "Growth", "Trust", "Merchant", "Operations", "Wind Tunnel"])
+    page = st.radio("Navigation", ["Commerce", "Growth", "Trust", "Merchant", "Operations", "Control Plane", "Insights", "Buyer App", "Wind Tunnel"])
     st.divider()
     
     selected_merchant = st.selectbox("Active Merchant", ["merchant_a", "merchant_b"], help="Switch context")
@@ -111,10 +112,17 @@ with st.sidebar:
         st.session_state.last_payment_url = None
         st.session_state.last_payment_link_url = None
         
-        # Auto-issue a mandate for the generated demo agent so it can checkout
+        # Give the demo agent a real cryptographic identity (Ed25519), then issue it a budgeted mandate
         try:
             admin_token = os.environ.get("ADMIN_TOKEN", "")
+            st.session_state.signer = AgentSigner.generate()
             if admin_token:
+                requests.post(
+                    f"{api_base}/admin/agents/register",
+                    headers={"X-Admin-Token": admin_token},
+                    json={"agent_id": st.session_state.agent_id, "public_key_b64": st.session_state.signer.public_key_b64,
+                          "label": "dashboard demo agent"}
+                )
                 requests.post(
                     f"{api_base}/admin/mandates/issue",
                     headers={"X-Admin-Token": admin_token},
@@ -123,6 +131,7 @@ with st.sidebar:
                         "merchant_id": selected_merchant,
                         "allowed_categories": ["hardware", "software_subscription", "service", "banking"],
                         "max_spend_inr": 100000,
+                        "budget_inr": 250000,
                         "expires_in_hours": 720
                     }
                 )
@@ -186,16 +195,17 @@ if page == "Commerce":
             with st.spinner("Authorizing..."):
                 try:
                     merchant_key = MERCHANT_A_KEY if selected_merchant == "merchant_a" else MERCHANT_B_KEY
-                    res = requests.post(
-                        f"{api_base}/chat",
-                        headers={"X-Merchant-Key": merchant_key},
-                        json={
-                            "session_id": st.session_state.session_id, 
-                            "query": user_query,
-                            "merchant_id": selected_merchant,
-                            "agent_id": st.session_state.agent_id
-                        }
-                    )
+                    body = json.dumps({
+                        "session_id": st.session_state.session_id,
+                        "query": user_query,
+                        "merchant_id": selected_merchant,
+                        "agent_id": st.session_state.agent_id
+                    }).encode()
+                    headers = {"X-Merchant-Key": merchant_key, "Content-Type": "application/json"}
+                    signer = st.session_state.get("signer")
+                    if signer:   # signed request: the server verifies the agent's key, replay window and body digest
+                        headers.update(signer.sign("POST", "/chat", body))
+                    res = requests.post(f"{api_base}/chat", headers=headers, data=body)
                     if res.status_code == 200:
                         data = res.json()
                         st.session_state.chat_history.append({"role": "agent", "content": data.get("agent_reply")})
@@ -424,3 +434,252 @@ elif page == "Operations":
         df = pd.read_sql_query("SELECT timestamp, actor_type, event_type, status, reason FROM logs WHERE merchant_id = ? ORDER BY id DESC LIMIT 50", conn, params=(selected_merchant,))
         conn.close()
         st.dataframe(df, use_container_width=True)
+
+
+# --- CONTROL PLANE ---
+if page == "Control Plane":
+    st.title("Control Plane")
+    st.markdown("Who may spend, how much is left, what happened to the money, and what to say when a payment is disputed.")
+    cp_token = st.text_input("Admin Token", type="password", key="cp_admin_token", value=os.environ.get("ADMIN_TOKEN", ""))
+    H = {"x-admin-token": cp_token}
+
+    def _get(path, **params):
+        try:
+            r = requests.get(f"{api_base}{path}", headers=H, params=params, timeout=10)
+            return r.json() if r.status_code == 200 else None
+        except Exception:
+            return None
+
+    health = None
+    try:
+        health = requests.get(f"{api_base}/health", timeout=5).json()
+    except Exception:
+        pass
+    if health:
+        st.caption(f"API ok | agent auth mode: **{health.get('agent_auth')}**")
+
+    tab_agents, tab_mandates, tab_orders, tab_events, tab_disputes, tab_recon, tab_receipts, tab_notif = st.tabs(
+        ["Agents", "Mandates & budgets", "Orders", "Webhook events", "Dispute evidence", "Reconciliation", "Receipts", "Merchant events"])
+
+    with tab_agents:
+        data = _get("/admin/agents")
+        if data is None:
+            st.info("Enter a valid admin token.")
+        else:
+            rows = data.get("keys", data) if isinstance(data, dict) else data
+            st.dataframe(pd.DataFrame(rows), use_container_width=True)
+            c1, c2, c3 = st.columns([4, 2, 2])
+            kill_id = c1.text_input("Agent ID", key="kill_agent")
+            new_status = c2.selectbox("Status", ["SUSPENDED", "REVOKED", "ACTIVE"])
+            if c3.button("Apply kill switch") and kill_id:
+                r = requests.post(f"{api_base}/admin/agents/{kill_id}/status", headers=H, json={"status": new_status, "reason": "dashboard"})
+                if r.status_code == 200:
+                    st.success(r.json())
+                else:
+                    st.error(r.text)
+
+    with tab_mandates:
+        data = _get("/admin/mandates", merchant_id=selected_merchant)
+        if data is None:
+            st.info("Enter a valid admin token.")
+        else:
+            rows = data.get("mandates", data) if isinstance(data, dict) else data
+            if rows:
+                df = pd.DataFrame(rows)
+                st.dataframe(df, use_container_width=True)
+                revoke_id = st.text_input("Mandate ID to revoke", key="revoke_mandate")
+                if st.button("Revoke mandate (releases unspent hold)") and revoke_id:
+                    r = requests.post(f"{api_base}/admin/mandates/{revoke_id}/revoke", headers=H, json={"reason": "dashboard"})
+                    if r.status_code == 200:
+                        st.success(r.json())
+                    else:
+                        st.error(r.text)
+            else:
+                st.info("No mandates yet.")
+
+    with tab_orders:
+        data = _get("/admin/orders", merchant_id=selected_merchant)
+        if data is None:
+            st.info("Enter a valid admin token.")
+        else:
+            rows = data.get("orders", data) if isinstance(data, dict) else data
+            if rows:
+                st.dataframe(pd.DataFrame(rows).drop(columns=["cart_json"], errors="ignore"), use_container_width=True)
+            else:
+                st.info("No orders yet.")
+            if st.button("Expire stale unpaid orders (releases budget holds)"):
+                r = requests.post(f"{api_base}/admin/orders/expire-stale", headers=H)
+                st.write(r.json() if r.status_code == 200 else r.text)
+
+    with tab_events:
+        data = _get("/admin/webhook-events")
+        if data is None:
+            st.info("Enter a valid admin token.")
+        else:
+            rows = data.get("events", data) if isinstance(data, dict) else data
+            if rows:
+                st.dataframe(pd.DataFrame(rows), use_container_width=True)
+            else:
+                st.info("No webhook events received yet.")
+
+    with tab_disputes:
+        ref = st.text_input("Order ID or Payment ID", key="dispute_ref")
+        if ref:
+            r = requests.get(f"{api_base}/admin/disputes/{ref}/evidence-pack", headers=H, params={"format": "markdown"})
+            if r.status_code == 200:
+                st.markdown(r.text)
+                pack = requests.get(f"{api_base}/admin/disputes/{ref}/evidence-pack", headers=H).json()
+                st.download_button("Download sealed evidence pack (JSON)", json.dumps(pack, indent=2), file_name=f"evidence_{ref}.json")
+            else:
+                st.error(r.text)
+
+    with tab_recon:
+        st.markdown("Compare Razorpay's ledger with Ambit's. Paste a Razorpay payments export (JSON list) or leave empty to fetch live (needs real test keys).")
+        raw = st.text_area("Payments export (optional JSON)", height=120, key="recon_payload")
+        heal = st.checkbox("Auto-heal missed captures / refunds", value=False)
+        if st.button("Run reconciliation"):
+            body = {"auto_heal": heal, "merchant_id": selected_merchant}
+            try:
+                if raw.strip():
+                    body["payments"] = json.loads(raw)
+                r = requests.post(f"{api_base}/admin/reconciliation/run", headers=H, json=body, timeout=60)
+                if r.status_code == 200:
+                    rep = r.json()
+                    c1, c2, c3 = st.columns(3)
+                    c1.metric("Payments examined", rep["payments_examined"])
+                    c2.metric("Findings", rep["findings_total"])
+                    c3.metric("Healed", rep["findings_healed"])
+                    if rep["clean"]:
+                        st.success("Ledgers agree.")
+                    else:
+                        st.warning("Discrepancies found.")
+                    if rep["findings"]:
+                        st.dataframe(pd.DataFrame(rep["findings"]), use_container_width=True)
+                else:
+                    st.error(r.text)
+            except json.JSONDecodeError:
+                st.error("Export is not valid JSON.")
+
+    with tab_receipts:
+        st.markdown("A **verifiable-intent receipt** is a signed JWS an issuer can verify offline with `/.well-known/jwks.json`.")
+        rc_order = st.text_input("Order ID", key="rc_order")
+        if rc_order:
+            r = requests.get(f"{api_base}/orders/{rc_order}/receipt", headers=H)
+            if r.status_code == 200:
+                data = r.json()
+                if data["verification"]["valid"]:
+                    st.success("Signature valid")
+                else:
+                    st.error(data["verification"]["reason"])
+                st.json(data["verification"].get("payload"))
+                st.code(data["receipt"], language="text")
+            else:
+                st.error(r.text)
+        pasted = st.text_area("...or paste any receipt to verify it publicly", key="rc_paste")
+        if pasted.strip():
+            v = requests.post(f"{api_base}/receipts/verify", json={"receipt": pasted.strip()}).json()
+            if v.get("valid"):
+                st.success("Valid")
+            else:
+                st.error(v.get("reason"))
+
+    with tab_notif:
+        d = _get("/admin/notifications", merchant_id=selected_merchant)
+        if d and d.get("notifications"):
+            st.dataframe(pd.DataFrame([{k: n[k] for k in ("created_at", "kind", "title", "delivery_status", "attempts")} for n in d["notifications"]]),
+                         use_container_width=True)
+        else:
+            st.info("No merchant events yet (or invalid admin token).")
+        if st.button("Flush webhook outbox now"):
+            r = requests.post(f"{api_base}/admin/outbox/flush", headers=H)
+            st.write(r.json() if r.status_code == 200 else r.text)
+
+
+# --- INSIGHTS ---
+if page == "Insights":
+    st.title("Agent Commerce Insights")
+    ins_token = st.text_input("Admin Token", type="password", key="ins_token", value=os.environ.get("ADMIN_TOKEN", ""))
+    days = st.slider("Window (days)", 1, 90, 30)
+    try:
+        r = requests.get(f"{api_base}/admin/insights", headers={"x-admin-token": ins_token}, params={"merchant_id": selected_merchant, "days": days}, timeout=10)
+        data = r.json() if r.status_code == 200 else None
+    except Exception:
+        data = None
+    if not data:
+        st.info("Enter a valid admin token and make sure the API is running.")
+    else:
+        f, v, dsp = data["funnel"], data["value"], data["disputes"]
+        c = st.columns(4)
+        c[0].metric("Agent GMV", f"₹{v['agent_gmv_inr']:,}")
+        c[1].metric("Approval rate", "n/a" if f["approval_rate"] is None else f"{f['approval_rate']:.0%}")
+        c[2].metric("Blocked cart value", f"₹{v['blocked_cart_value_inr']:,}", help="Carts the deterministic gate refused (not an estimate of fraud loss).")
+        c[3].metric("Dispute rate", f"{dsp['dispute_rate']:.2%}", delta="ALERT" if dsp["alert"] else None, delta_color="inverse")
+        if data["block_reasons"]:
+            st.subheader("Why carts were blocked")
+            st.bar_chart(pd.DataFrame(list(data["block_reasons"].items()), columns=["reason", "count"]).set_index("reason"))
+        st.subheader("Agent scorecard")
+        if data["agents"]:
+            sc = pd.DataFrame(data["agents"])
+            st.dataframe(sc[["agent_id", "risk_tier", "recommended_action", "proposals", "blocked", "paid_orders", "gmv_inr", "disputes",
+                             "lost_disputes", "dispute_rate", "network_trust_score", "key_status"]], use_container_width=True)
+        else:
+            st.info("No agent activity in this window.")
+
+
+# --- BUYER APP (what the human sees) ---
+if page == "Buyer App":
+    st.title("Buyer App")
+    st.markdown("This is the **person's** view: their agents, their limits, and the approvals that need *their* code - "
+                "not the merchant's.")
+    bc1, bc2 = st.columns(2)
+    b_id = bc1.text_input("Principal ID", key="buyer_id")
+    b_tok = bc2.text_input("Principal token", type="password", key="buyer_tok")
+    BH = {"x-principal-token": b_tok}
+    if b_id and b_tok:
+        me = requests.get(f"{api_base}/principals/{b_id}/me", headers=BH)
+        if me.status_code != 200:
+            st.error("Invalid principal id or token.")
+        else:
+            m = me.json()
+            st.subheader(f"Hello, {m['display_name']}")
+            if m["frozen"]:
+                st.error("All agent spending is FROZEN.")
+                if st.button("Unfreeze"):
+                    requests.post(f"{api_base}/principals/{b_id}/unfreeze", headers=BH); st.rerun()
+            elif st.button("FREEZE all my agents", type="primary"):
+                requests.post(f"{api_base}/principals/{b_id}/freeze", headers=BH, json={"reason": "frozen from the app"}); st.rerun()
+
+            st.subheader("Needs your approval")
+            ap = requests.get(f"{api_base}/principals/{b_id}/approvals", headers=BH).json().get("approvals", [])
+            if not ap:
+                st.info("Nothing waiting.")
+            for a in ap:
+                with st.container(border=True):
+                    st.markdown(f"**₹{a['amount']}** - agent `{a['agent_id']}` at `{a['merchant_id']}`")
+                    st.caption(", ".join(f"{i.get('quantity', 1)} x {i.get('name', i.get('id'))}" for i in a["cart_details"]))
+                    code = st.text_input("One-time code (sent to you)", key=f"otp_{a['approval_id']}")
+                    ca, cb = st.columns(2)
+                    if ca.button("Approve", key=f"ok_{a['approval_id']}"):
+                        r = requests.post(f"{api_base}/principals/{b_id}/approvals/{a['approval_id']}/decide", headers=BH, json={"approve": True, "otp": code})
+                        if r.status_code == 200:
+                            st.success(f"Approved - order {r.json().get('order_id')}")
+                        else:
+                            st.error(r.json().get("message", r.text))
+                    if cb.button("Decline", key=f"no_{a['approval_id']}"):
+                        requests.post(f"{api_base}/principals/{b_id}/approvals/{a['approval_id']}/decide", headers=BH, json={"approve": False}); st.rerun()
+
+            st.subheader("My mandates")
+            mm = requests.get(f"{api_base}/principals/{b_id}/mandates", headers=BH).json().get("mandates", [])
+            if mm:
+                st.dataframe(pd.DataFrame(mm)[["mandate_id", "agent_id", "merchant_id", "state", "budget_inr", "remaining_budget_inr", "policy", "today"]],
+                             use_container_width=True)
+            st.subheader("Recent activity")
+            act = requests.get(f"{api_base}/principals/{b_id}/activity", headers=BH).json().get("orders", [])
+            if act:
+                st.dataframe(pd.DataFrame(act), use_container_width=True)
+            else:
+                st.info("No purchases yet.")
+            st.subheader("Notifications")
+            nf = requests.get(f"{api_base}/principals/{b_id}/notifications", headers=BH).json().get("notifications", [])
+            for n in nf[:15]:
+                st.markdown(f"- `{n['created_at'][11:19]}` **{n['title']}**")

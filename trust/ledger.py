@@ -14,7 +14,8 @@ def get_effective_trust_score(agent_id: str, merchant_id: str) -> Tuple[float, L
 
     where:
     - success_rate_weighted = (clean_transactions / total_transactions) * min(total_transactions, 20) * 2
-    - penalty_weighted = (blocked_attempts * 15 + flagged_attempts * 5) * recency_factor
+    - penalty_weighted = (blocked_attempts * 15 + flagged_attempts * 5 + disputed_attempts * 25) * recency_factor
+      (disputed_attempts: payments the issuing bank disputed - fed back from Razorpay dispute webhooks)
     - recency_factor = max(0.5, 1.0 - days_since_last_violation * 0.1)
     
     Decay Explanation: 
@@ -73,6 +74,23 @@ def get_effective_trust_score(agent_id: str, merchant_id: str) -> Tuple[float, L
     
     return _clamp(final_score), trace
 
+# Penalty weights. A dispute is the strongest real-world signal that an agent's
+# purchase was NOT what the buyer wanted, so it outweighs an internal block (15).
+DISPUTE_PENALTY = 25.0
+DISPUTE_LOST_EXTRA_PENALTY = 15.0   # applied through blocked_attempts (15) when a dispute is lost
+
+
+def _col(row, name: str, default=0):
+    """Reads a column from a sqlite3.Row or dict, tolerating older schemas."""
+    try:
+        if hasattr(row, "keys") and name not in row.keys():
+            return default
+        value = row[name]
+        return default if value is None else value
+    except (KeyError, IndexError):
+        return default
+
+
 def _compute_score_for_row(row) -> Tuple[float, List[str]]:
     trace = []
     
@@ -84,6 +102,7 @@ def _compute_score_for_row(row) -> Tuple[float, List[str]]:
         clean = row["clean_transactions"]
         blocked = row["blocked_attempts"]
         flagged = row["flagged_attempts"]
+        disputed = _col(row, "disputed_attempts", 0)
     else:
         # For local identity, we don't currently track detailed blocks/flags, 
         # so we fallback to a simpler metric or just return the stored score
@@ -110,10 +129,10 @@ def _compute_score_for_row(row) -> Tuple[float, List[str]]:
     
     recency_factor = max(0.5, 1.0 - (days_since * 0.1))
     
-    penalty = (blocked * 15 + flagged * 5) * recency_factor
+    penalty = (blocked * 15 + flagged * 5 + disputed * DISPUTE_PENALTY) * recency_factor
     
     if penalty > 0:
-        trace.append(f"[-] Penalty: -{penalty:.1f} ({blocked} blocks, {flagged} flags, recency factor {recency_factor:.2f})")
+        trace.append(f"[-] Penalty: -{penalty:.1f} ({blocked} blocks, {flagged} flags, {disputed} open/lost disputes, recency factor {recency_factor:.2f})")
     
     score = 50 + min(success_rate_weighted, 40) - penalty
     score = _clamp(score)
@@ -155,6 +174,7 @@ def update_trust_ledger(agent_id: str, merchant_id: str, event_outcome: str):
                 "clean_transactions": clean,
                 "blocked_attempts": blocked,
                 "flagged_attempts": flagged,
+                "disputed_attempts": _col(passport, "disputed_attempts", 0),
                 "total_transactions": total,
                 "last_updated": now
             }
@@ -214,5 +234,72 @@ def update_trust_ledger(agent_id: str, merchant_id: str, event_outcome: str):
     except Exception as e:
         conn.rollback()
         raise e
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Settlement-aware feedback: disputes are the ground truth about an agent
+# ---------------------------------------------------------------------------
+# Trust levels per order, so out-of-order / repeated webhooks can never double count:
+#   0 = no dispute effect, 1 = dispute open, 2 = dispute lost
+def apply_dispute_trust_level(agent_id: str, merchant_id: str, old_level: int, new_level: int) -> None:
+    """
+    Moves an agent's passport from `old_level` to `new_level` for ONE order.
+    Idempotent by construction: it applies only the *difference* between levels.
+      level 1 -> disputed_attempts +1  (-25 points, recency weighted)
+      level 2 -> level 1 + blocked_attempts +1 (-15 more)   (a lost dispute)
+      level 0 -> everything above reversed (dispute won / withdrawn)
+    """
+    if not agent_id or old_level == new_level:
+        return
+    d_disputed = (1 if new_level >= 1 else 0) - (1 if old_level >= 1 else 0)
+    d_blocked = (1 if new_level >= 2 else 0) - (1 if old_level >= 2 else 0)
+    now = datetime.utcnow().isoformat()
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("BEGIN IMMEDIATE")
+        cursor.execute("SELECT * FROM agent_passport WHERE agent_id = ?", (agent_id,))
+        passport = cursor.fetchone()
+        if not passport:
+            cursor.execute(
+                "INSERT INTO agent_passport (agent_id, network_trust_score, total_transactions, clean_transactions, "
+                "blocked_attempts, flagged_attempts, disputed_attempts, first_seen_at, last_updated) VALUES (?, 50, 0, 0, 0, 0, 0, ?, ?)",
+                (agent_id, now, now))
+            cursor.execute("SELECT * FROM agent_passport WHERE agent_id = ?", (agent_id,))
+            passport = cursor.fetchone()
+
+        disputed = max(0, passport["disputed_attempts"] + d_disputed)
+        blocked = max(0, passport["blocked_attempts"] + d_blocked)
+        row = {
+            "clean_transactions": passport["clean_transactions"],
+            "blocked_attempts": blocked,
+            "flagged_attempts": passport["flagged_attempts"],
+            "disputed_attempts": disputed,
+            "total_transactions": passport["total_transactions"],
+            "last_updated": now,   # a fresh dispute is a *recent* violation: full weight
+        }
+        new_score, _ = _compute_score_for_row(row)
+        cursor.execute(
+            "UPDATE agent_passport SET network_trust_score=?, blocked_attempts=?, disputed_attempts=?, last_updated=? WHERE agent_id=?",
+            (new_score, blocked, disputed, now, agent_id))
+
+        # Local (merchant-scoped) score moves by the same net amount.
+        delta = -(d_disputed * DISPUTE_PENALTY) - (d_blocked * 15.0)
+        cursor.execute("SELECT * FROM agent_identities WHERE agent_id = ? AND merchant_id = ?", (agent_id, merchant_id))
+        ident = cursor.fetchone()
+        if ident:
+            cursor.execute("UPDATE agent_identities SET local_trust_score=?, last_updated=? WHERE agent_id=? AND merchant_id=?",
+                           (_clamp(ident["local_trust_score"] + delta), now, agent_id, merchant_id))
+        else:
+            cursor.execute(
+                "INSERT INTO agent_identities (agent_id, merchant_id, local_trust_score, local_transaction_count, first_seen_at, last_updated) "
+                "VALUES (?, ?, ?, 0, ?, ?)", (agent_id, merchant_id, _clamp(50.0 + delta), now, now))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
