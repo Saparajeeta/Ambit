@@ -167,7 +167,7 @@ disputes/  insights/     evidence packs, merchant scorecards
 notifications/           buyer feed, signed merchant webhooks with retry
 mcp_server.py            "Ambit Guard" MCP server
 dashboard/app.py         Streamlit dashboard
-tests/  eval/            138 tests, offline evaluation harness
+tests/  eval/            139 tests, offline evaluation harness
 ```
 
 Design details: [ARCHITECTURE.md](ARCHITECTURE.md).
