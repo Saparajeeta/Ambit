@@ -29,6 +29,7 @@ import json
 import os
 import re
 import uuid
+import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -136,7 +137,7 @@ def build_payload(order: Dict[str, Any]) -> Dict[str, Any]:
                     "decided_by": a.get("decided_by") or ("merchant_admin" if liability == "MANUAL_OVERRIDE" else None)}
 
     return {
-        "schema": SCHEMA, "iss": ISSUER, "iat": int(datetime.utcnow().timestamp()), "jti": f"rcpt_{uuid.uuid4().hex[:16]}",
+        "schema": SCHEMA, "iss": ISSUER, "iat": int(time.time()), "jti": f"rcpt_{uuid.uuid4().hex[:16]}",
         "order": {"order_id": order["order_id"], "merchant_id": order["merchant_id"], "amount_inr": order["amount_inr"],
                   "currency": "INR", "cart_sha256": _sha(items), "items": items},
         "initiator": {"type": "ai_agent" if is_agent else "human", "agent_id": order.get("agent_id") or None,
