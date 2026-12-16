@@ -27,7 +27,7 @@ import secrets
 import socket
 import time
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
@@ -211,7 +211,7 @@ def flush_outbox(sender: Optional[Callable[[str, Dict[str, str], bytes], int]] =
         else:
             body = json.dumps({"id": n["id"], "type": n["kind"], "created_at": n["created_at"],
                                "data": json.loads(n["payload"])}, sort_keys=True).encode()
-            ts = int(now.timestamp())
+            ts = int(now.replace(tzinfo=timezone.utc).timestamp())      # `now` is naive UTC; never use local-time .timestamp()
             headers = {"Content-Type": "application/json", "X-Ambit-Event-Id": n["id"], "X-Ambit-Event": n["kind"],
                        "X-Ambit-Signature": f"t={ts},v1={sign(hook['secret'], ts, body)}"}
             try:

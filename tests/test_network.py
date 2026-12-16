@@ -385,3 +385,27 @@ def test_mcp_returns_and_verifies_receipts():
     assert out["status"] == "APPROVED" and out["verifiable_receipt"] and out["step_up_required"] is False
     v = json.loads(m.verify_receipt_impl(out["verifiable_receipt"], out["order_id"], 2999))
     assert v["valid"] and v["payload"]["initiator"]["agent_id"] == agent_id
+
+
+# =========================================================================== timezone regression
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="time.tzset is POSIX-only; CI covers Linux")
+def test_signed_timestamps_are_unix_time_on_non_utc_hosts(monkeypatch):
+    """Regression: naive-UTC datetime.timestamp() is interpreted as *local* time, which skewed webhook
+    signature timestamps and receipt `iat` by the host's UTC offset (e.g. 5h30 in India)."""
+    monkeypatch.setenv("TZ", "Asia/Kolkata")
+    time.tzset()
+    try:
+        secret = _register_hook(monkeypatch)
+        notify.flush_outbox(sender=lambda *a: 200)
+        *_, oid, chat = _paid_order()
+        seen = []
+        notify.flush_outbox(sender=lambda url, headers, body: seen.append((headers, body)) or 204)
+        headers, body = next(x for x in seen if json.loads(x[1])["data"].get("order_id") == oid)
+        ts = int(dict(kv.split("=") for kv in headers["X-Ambit-Signature"].split(","))["t"])
+        assert abs(ts - time.time()) < 5
+        assert notify.verify_signature(secret, headers["X-Ambit-Signature"], body)
+        iat = receipts.verify_receipt(chat["verifiable_receipt"])["payload"]["iat"]
+        assert abs(iat - time.time()) < 60
+    finally:
+        monkeypatch.undo()
+        time.tzset()
