@@ -59,6 +59,10 @@ A directional synthetic A/B test was run on SKU `rzp_pos_smart` using 10 synthet
 
 *(Note: This specific run is confounded due to different description length/format AND API rate limit interference which affected the variant's simulated conversion rates. Its result should not be read as evidence either way about AI-rewritten listings.)*
 
+## 7. Control-plane test suite
+
+**139 automated tests** run in CI on every push (identity and replay protection, mandate budget ledger, webhook lifecycle with duplicates and out-of-order delivery, buyer policy and step-up approval, receipts, reconciliation, merchant webhooks, circuit breaker, insights, MCP). The same CI job also runs the 9-step end-to-end demo and the offline gating evaluation. These are functional tests of deterministic code, not model-quality claims.
+
 ## Changelog — Disclosed Fixes
 
 In the interest of transparency, the following issues were found during development and fixed — noted here rather than left silent:
@@ -66,6 +70,8 @@ In the interest of transparency, the following issues were found during developm
 - **Trust score staleness**: the persisted `network_trust_score` column was only set on an agent's first-ever transaction and never updated afterward, meaning direct lookups (e.g. the Agentic Directory endpoint) could show a stale value even though the score used for actual gating decisions was computed correctly. Fixed by persisting the freshly computed score on every update.
 - **Inventory readiness heuristic**: the Agent Readiness score's "inventory freshness" check originally treated any stock value including zero as "in stock." Fixed to require a genuinely positive stock quantity.
 - **Cart-splitting bypass**: see Section 2 above.
+- **Timezone bug in signed timestamps** (found by a user on an IST machine): webhook signature timestamps and receipt `iat` were off by the host's UTC offset. Fixed, with a regression test that runs under `Asia/Kolkata`.
+- **Fresh-install crashes**: pinned `setuptools<81` (razorpay needs `pkg_resources`), `pyarrow<20` (NumPy 1 vs chromadb) and `httpx`/`mcp`/`uvicorn` versions that resolve together.
 - **Idempotency-Key**: originally accepted but unused (decorative). Now performs real deduplication — an identical request with the same key returns the original cached response rather than being reprocessed.
 
 ## Methodology Note

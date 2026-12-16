@@ -4,6 +4,7 @@ razorpay==1.4.1
 setuptools>=77.0.3,<81   # razorpay 1.4.1 imports pkg_resources, removed in setuptools 82+ (torch needs >=77)
 google-genai>=1.0.0
 streamlit==1.36.0
+pyarrow>=14,<20   # newest pyarrow needs NumPy 2 but chromadb 0.5.3 pins NumPy 1 (st.dataframe would crash)
 python-dotenv==1.0.1
 chromadb==0.5.3
 sentence-transformers==3.0.1
