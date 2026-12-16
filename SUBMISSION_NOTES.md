@@ -6,19 +6,17 @@ Ambit is a trust and policy layer for agentic commerce: a deterministic gate tha
 
 ## What to Look At First
 
-1. **The gating boundary** (`gating/limits.py`, `main.py`) — the core claim of this project is that the LLM never touches an approve/block decision. This is verifiable directly in the code, not just asserted in this document.
-2. **The Agent Passport** (`trust/ledger.py`, Trust view in the dashboard) — a portable, two-layer trust score that dynamically scales an agent's spending authority. This is the project's primary differentiator relative to Razorpay's existing live pilots.
-3. **`EVALUATION.md`** — every metric in this submission is generated from a runnable script, including one item (cart-splitting) that was found broken during our own testing and then fixed, disclosed here rather than hidden.
+1. **The 9-step demo**: `python demo_agent_lifecycle.py` (no keys, no network). Identity, attacks, buyer step-up, freeze, reconciliation, dispute evidence, circuit breaker, insights. The GIFs in the README show it and the dashboard.
+2. **The gating boundary** (`checkout/service.py`, `gating/limits.py`): the LLM never touches an approve/block decision, and `/chat`, approvals and MCP all go through the same pipeline.
+3. **Buyer-owned controls and receipts** (`principals/`, `attestation/`): the human's own limits and one-time-code approval, and a signed receipt that anyone can verify offline.
+4. **`EVALUATION.md`**: every metric comes from a runnable script, including the cart-splitting bug we found in our own testing and then fixed.
 
 ## How to Run It
 
-See the Quickstart section in [README.md](README.md). The fastest way to see the full system without any API keys is:
+See the "Run it" section in [README.md](README.md). Fastest path:
 ```bash
-python demo_replay_mode.py
-```
-For the autonomous agent-to-agent flow:
-```bash
-python demo_ai_buyer.py
+python demo_agent_lifecycle.py
+python -m pytest tests -q
 ```
 
 ## Honesty Notes
