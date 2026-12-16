@@ -198,6 +198,10 @@ def init_db():
             paid_at TEXT
         )
     ''')
+    # Hot paths in audit/analytics.py and the receipt lookup filter logs by these columns.
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_logs_merchant_event ON logs(merchant_id, event_type, status)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_logs_session_event ON logs(session_id, event_type)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_chat_history_session ON chat_history(session_id)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(session_id)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_orders_agent ON orders(agent_id, created_at)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_orders_payment ON orders(payment_id)")
@@ -212,6 +216,8 @@ def init_db():
             detail TEXT
         )
     ''')
+
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_webhook_events_order ON webhook_events(order_id)")
 
     # ------------------------------------------------------------------
     # v3 schema: buyer (principal) controls, notifications / outbound
@@ -314,9 +320,10 @@ def init_db():
 def sanitize_for_log(text: str) -> str:
     """Masks any leaked secrets in the log strings."""
     if not text: return text
-    for key in ["GEMINI_API_KEY", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"]:
+    for key in ["GEMINI_API_KEY", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET",
+                "ADMIN_TOKEN", "MANDATE_SECRET_KEY", "AMBIT_ATTESTATION_KEY_B64"]:
         val = os.environ.get(key)
-        if val and val in text:
+        if val and len(val) >= 8 and val in text:
             text = text.replace(val, "***REDACTED***")
     return text
 

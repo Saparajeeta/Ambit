@@ -124,7 +124,7 @@ sequenceDiagram
 
 | | |
 |---|---|
-| Automated tests | **139** passing (identity, lifecycle, buyer controls, receipts, reconciliation, MCP), run in CI on every push |
+| Automated tests | **148** passing (identity, lifecycle, buyer controls, receipts, reconciliation, MCP), run in CI on every push |
 | Gating robustness (offline, 20 scenarios) | **Macro F1 1.00** |
 | Retrieval (34 ground-truth queries) | Precision **66%**, Recall **98%** |
 | Trust score separation (synthetic good vs risky agents) | **48 points**, no overlap |
@@ -140,7 +140,7 @@ python -m venv venv && source venv/bin/activate        # Windows: venv\Scripts\a
 pip install -r requirements.txt
 
 python demo_agent_lifecycle.py        # 60-second tour. No keys, no network, no server.
-python -m pytest tests -q             # 139 tests
+python -m pytest tests -q             # 148 tests
 ```
 
 Full app (simulation mode needs no Razorpay account):
@@ -167,7 +167,7 @@ disputes/  insights/     evidence packs, merchant scorecards
 notifications/           buyer feed, signed merchant webhooks with retry
 mcp_server.py            "Ambit Guard" MCP server
 dashboard/app.py         Streamlit dashboard
-tests/  eval/            139 tests, offline evaluation harness
+tests/  eval/            148 tests, offline evaluation harness
 ```
 
 Design details: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -181,6 +181,7 @@ Ambit is a hackathon prototype, and this section says so on purpose:
 - **No real SMS or push.** The one-time code appears in the in-app feed only when `AMBIT_SIMULATE_NOTIFICATIONS=true`.
 - **Receipts use Ambit's own format**, inspired by AP2 and card-network agent programs. It is not an adopted standard, and the Mastercard / Slice-style ideas are *design analogies*, not integrations.
 - Rate limits are per-process, and signing keys have no rotation yet.
+- **Not production-ready.** No TLS, backups, monitoring, staging or legal text. The full 49-item audit, with evidence, is in [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
 
 ## Positioning
 

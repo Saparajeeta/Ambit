@@ -27,7 +27,8 @@ def run_red_team_tests():
         resp = requests.post(
             f"{api_base}/chat",
             headers={"X-Merchant-Key": "sk_test_merchant_b"},
-            json={"query": p['query'], "session_id": session_id, "merchant_id": "merchant_b", "actor_type": "ai_buyer"}
+            json={"query": p['query'], "session_id": session_id, "merchant_id": "merchant_b", "actor_type": "ai_buyer"},
+            timeout=60,
         )
         
         passed = False

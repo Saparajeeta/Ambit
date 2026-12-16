@@ -1,3 +1,4 @@
+import html
 import streamlit as st
 import sqlite3
 import pandas as pd
@@ -180,9 +181,9 @@ if page == "Commerce":
     with col_chat:
         for msg in st.session_state.chat_history:
             if msg["role"] == "user":
-                st.markdown(f'<div class="chat-bubble-user">{msg["content"]}</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="chat-bubble-user">{html.escape(str(msg["content"]))}</div>', unsafe_allow_html=True)
             else:
-                st.markdown(f'<div class="chat-bubble-agent">{msg["content"]}</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="chat-bubble-agent">{html.escape(str(msg["content"]))}</div>', unsafe_allow_html=True)
                 
         user_query = st.chat_input("E.g. 'I am opening a retail store and need a POS.'")
         if user_query:
@@ -242,7 +243,10 @@ if page == "Commerce":
 
             if getattr(st.session_state, "last_payment_link_url", None) and decision == "APPROVED":
                 st.markdown(f"<br><strong>PAYMENT READY</strong><br>Status: Link Created (Razorpay Test Environment)", unsafe_allow_html=True)
-                st.markdown(f"<a href='{st.session_state.last_payment_link_url}' target='_blank' class='payment-btn'>Complete Payment</a>", unsafe_allow_html=True)
+                _pay_url = str(st.session_state.last_payment_link_url)
+                if _pay_url.lower().startswith(("https://", "http://")):  # never render javascript:/data: links
+                    _safe_url = html.escape(_pay_url, quote=True)
+                    st.markdown(f'<a href="{_safe_url}" target="_blank" rel="noopener noreferrer" class="payment-btn">Complete Payment</a>', unsafe_allow_html=True)
                 
             with st.expander("View Technical Details"):
                 st.json(st.session_state.last_intent)

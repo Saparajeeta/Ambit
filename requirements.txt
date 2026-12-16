@@ -1,18 +1,28 @@
-fastapi==0.111.0
+# Web / API  (versions below carry the fixes for the advisories reported by pip-audit; see docs/PRODUCTION_READINESS.md)
+fastapi>=0.162
+starlette>=1.3.1
 uvicorn>=0.31,<1
+httpx>=0.28,<1
+requests>=2.33
+python-dotenv>=1.2.2
+cryptography>=42
+
+# Payments / AI
 razorpay==1.4.1
-setuptools>=77.0.3,<81   # razorpay 1.4.1 imports pkg_resources, removed in setuptools 82+ (torch needs >=77)
+setuptools>=77.0.3,<81   # razorpay 1.4.1 imports pkg_resources, removed in setuptools 82+ (torch needs >=77). Known, accepted: build-time-only advisory
 google-genai>=1.0.0
-streamlit==1.36.0
-pyarrow>=14,<20   # newest pyarrow needs NumPy 2 but chromadb 0.5.3 pins NumPy 1 (st.dataframe would crash)
-python-dotenv==1.0.1
+mcp>=1.30,<2
+
+# Dashboard
+streamlit>=1.54
+pyarrow>=14,<20          # newest pyarrow needs NumPy 2 but chromadb 0.5.3 pins NumPy 1 (st.dataframe would crash). Known, accepted: we never parse untrusted Arrow/Parquet
+altair>=5.3
+pandas>=2.2
+
+# Retrieval
 chromadb==0.5.3
 sentence-transformers==3.0.1
-altair==5.3.0
-pandas==2.2.2
-requests==2.32.3
-mcp>=1.30,<2
-cryptography>=42
-pytest==8.2.2
-httpx==0.27.2
+
+# Tests / evals
+pytest>=8.3
 ragas

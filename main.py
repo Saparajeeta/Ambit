@@ -4,8 +4,9 @@
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from typing import List, Dict, Any, Optional
+from pydantic import BaseModel, Field
+from typing import List, Dict, Any, Optional, Literal
+import logging
 import uuid
 import time
 import sqlite3
@@ -44,14 +45,46 @@ from seed_demo import seed_data, DB_PATH
 from agent.agent import load_catalog
 from growth.readiness import calculate_agent_readiness
 
+logger = logging.getLogger("ambit.api")
+if not logging.getLogger().handlers:
+    logging.basicConfig(level=os.environ.get("AMBIT_LOG_LEVEL", "INFO"),
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
 app = FastAPI(title="Ambit Bounded Checkout API (Hardened)")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Baseline response hardening. HSTS is only meaningful behind TLS, so it is opt-in."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Cache-Control", "no-store")
+    if os.environ.get("AMBIT_ENABLE_HSTS", "").lower() in ("1", "true", "yes"):
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
+
+
+@app.get("/health", include_in_schema=False)
+def health():
+    """Liveness + DB readiness probe for load balancers / uptime monitors. No secrets, no auth."""
+    try:
+        conn = sqlite3.connect(DB_PATH, timeout=2)
+        try:
+            conn.execute("SELECT 1").fetchone()
+        finally:
+            conn.close()
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "degraded", "db": "unavailable"})
+    return {"status": "ok", "db": "ok"}
 
 # 9. CORS Lockdown
 frontend_origin = os.environ.get("FRONTEND_URL", "http://localhost:8501")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[frontend_origin],
-    allow_credentials=True,
+    allow_credentials=False,  # auth is header-token based; no cookies are ever issued
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -64,8 +97,13 @@ app.include_router(network_router)
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     code = getattr(exc, "status_code", 500)
-    msg = getattr(exc, "detail", str(exc))
-    sanitized_msg = sanitize_for_log(msg)
+    if code >= 500:
+        # Never echo internals (stack text, SQL, paths) to clients; log the detail server-side.
+        logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+        msg = "Internal server error"
+    else:
+        msg = getattr(exc, "detail", str(exc))
+    sanitized_msg = sanitize_for_log(str(msg))
     return JSONResponse(status_code=code, content={"error": True, "code": str(code), "message": sanitized_msg})
 
 @app.on_event("startup")
@@ -86,7 +124,7 @@ def startup_event():
         
     # Auto-seed DB on cold start if empty
     if not os.path.exists(DB_PATH):
-        print("Empty database detected on startup. Seeding...")
+        logger.info("Empty database detected on startup. Seeding...")
         seed_data()
     else:
         conn = sqlite3.connect(DB_PATH)
@@ -98,7 +136,7 @@ def startup_event():
             count = 0
         conn.close()
         if count == 0:
-            print("Empty logs detected on startup. Seeding...")
+            logger.info("Empty logs detected on startup. Seeding...")
             seed_data()
 
 # 2 & 3. Rate Limiting State
@@ -127,13 +165,14 @@ def check_chat_rate_limit(request: Request, session_id: str):
 
 
 class ChatRequest(BaseModel):
-    query: str
-    session_id: str = "default_session"
-    merchant_id: str = "merchant_a"
-    actor_type: str = "human"
-    agent_id: str = ""
-    mode: str = "upsell"
-    mandate_id: str = ""
+    # Bounded inputs: stops oversized prompts (LLM cost / DoS) and unknown actor types.
+    query: str = Field(..., min_length=1, max_length=2000)
+    session_id: str = Field("default_session", min_length=1, max_length=128)
+    merchant_id: str = Field("merchant_a", min_length=1, max_length=64)
+    actor_type: Literal["human", "ai_buyer", "mcp_agent"] = "human"
+    agent_id: str = Field("", max_length=128)
+    mode: str = Field("upsell", max_length=32)
+    mandate_id: str = Field("", max_length=128)
 
 
 class MandateIssueRequest(BaseModel):

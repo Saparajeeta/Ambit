@@ -61,7 +61,7 @@ A directional synthetic A/B test was run on SKU `rzp_pos_smart` using 10 synthet
 
 ## 7. Control-plane test suite
 
-**139 automated tests** run in CI on every push (identity and replay protection, mandate budget ledger, webhook lifecycle with duplicates and out-of-order delivery, buyer policy and step-up approval, receipts, reconciliation, merchant webhooks, circuit breaker, insights, MCP). The same CI job also runs the 9-step end-to-end demo and the offline gating evaluation. These are functional tests of deterministic code, not model-quality claims.
+**148 automated tests** run in CI on every push (identity and replay protection, mandate budget ledger, webhook lifecycle with duplicates and out-of-order delivery, buyer policy and step-up approval, receipts, reconciliation, merchant webhooks, circuit breaker, insights, MCP). The same CI job also runs the 9-step end-to-end demo and the offline gating evaluation. These are functional tests of deterministic code, not model-quality claims.
 
 ## Changelog — Disclosed Fixes
 
