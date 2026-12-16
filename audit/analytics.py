@@ -174,7 +174,8 @@ def get_liability_summary(merchant_id: str) -> dict:
         "AGENT_WITHIN_MANDATE": 0,
         "AGENT_TRUST_ESCALATED": 0,
         "MERCHANT_CONFIGURATION": 0,
-        "MANUAL_OVERRIDE": 0
+        "MANUAL_OVERRIDE": 0,
+        "USER_STEP_UP_APPROVED": 0
     }
     for r in rows:
         liability = r['liability_determination']

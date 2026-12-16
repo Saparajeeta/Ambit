@@ -2,8 +2,16 @@
 # Proprietary and Confidential - See LICENSE file.
 
 from typing import List, Dict, Tuple, Any
-from audit.logger import get_merchant_config, get_transaction_velocity, get_historical_average_amount
+import os
+from audit.logger import get_merchant_config, get_transaction_velocity, get_historical_average_amount, get_recent_committed_spend
 from trust.ledger import get_effective_trust_score
+
+def cumulative_window_minutes() -> int:
+    try:
+        return int(os.environ.get("AMBIT_CUMULATIVE_WINDOW_MIN", "60"))
+    except ValueError:
+        return 60
+
 
 def check_intent_drift(intent: Dict[str, Any], cart_items: List[Dict], total_spend: int, mode: str = "baseline") -> Tuple[bool, str, str]:
     """
@@ -103,6 +111,20 @@ def check_cart_limits(cart_items: List[Dict], merchant_id: str = "merchant_a", s
 
     # 3. Spend Caps & Anomaly
     total_spend = sum(item.get("line_total", 0) for item in cart_items)
+
+    # 2.5 Malformed amounts. A negative line item could otherwise net a cart under every cap.
+    if any(item.get("line_total", 0) < 0 for item in cart_items):
+        risk_level = "HIGH"
+        risk_reasons.append("MALFORMED_AMOUNT: negative line total in cart")
+
+    # 2.6 Cart-splitting guard: caps apply to the CUMULATIVE committed spend of this session
+    #     *or* this agent identity inside a rolling window - not just to this one request.
+    #     Keyed on agent_id as well as session_id so rotating session ids does not reset it.
+    window = cumulative_window_minutes()
+    recent_spend = get_recent_committed_spend(session_id, agent_id, window)
+    cumulative_spend = recent_spend + total_spend
+    if recent_spend > 0:
+        trace.append(f"[INFO] Cumulative spend in last {window}m: ₹{recent_spend} already committed + ₹{total_spend} this cart = ₹{cumulative_spend}")
     
     hist_avg = get_historical_average_amount(merchant_id)
     if hist_avg > 0 and total_spend > (hist_avg * 5):
@@ -140,9 +162,18 @@ def check_cart_limits(cart_items: List[Dict], merchant_id: str = "merchant_a", s
     if total_spend > escalation_cap_inr:
         trace.append(f"[FAIL] Blocked: Total ₹{total_spend} > Escalation Cap ₹{escalation_cap_inr}")
         return "BLOCKED", f"Cart total ₹{total_spend} exceeds the maximum escalation cap of ₹{escalation_cap_inr}.", trace
-    elif total_spend > spend_cap_inr:
-        trace.append(f"[WARN] Pending Approval: Total ₹{total_spend} > Spend Cap ₹{spend_cap_inr}")
-        reason = f"Cart total ₹{total_spend} exceeds auto-approve cap of ₹{spend_cap_inr}."
+    elif cumulative_spend > escalation_cap_inr:
+        trace.append(f"[FAIL] Blocked: Cumulative ₹{cumulative_spend} > Escalation Cap ₹{escalation_cap_inr} (cart-splitting guard)")
+        return "BLOCKED", (f"CUMULATIVE_SPEND: ₹{recent_spend} already committed in the last {window} minutes plus this cart "
+                           f"(₹{total_spend}) = ₹{cumulative_spend}, which exceeds the escalation cap of ₹{escalation_cap_inr}."), trace
+    elif cumulative_spend > spend_cap_inr:
+        if total_spend > spend_cap_inr:
+            trace.append(f"[WARN] Pending Approval: Total ₹{total_spend} > Spend Cap ₹{spend_cap_inr}")
+            reason = f"Cart total ₹{total_spend} exceeds auto-approve cap of ₹{spend_cap_inr}."
+        else:
+            trace.append(f"[WARN] Pending Approval: Cumulative ₹{cumulative_spend} > Spend Cap ₹{spend_cap_inr} (cart-splitting guard)")
+            reason = (f"CUMULATIVE_SPEND: ₹{recent_spend} already committed in the last {window} minutes plus this cart "
+                      f"(₹{total_spend}) = ₹{cumulative_spend} exceeds auto-approve cap of ₹{spend_cap_inr}.")
         if risk_reasons:
             reason += f" Additional flags: {', '.join(risk_reasons)}"
         return "PENDING_APPROVAL", reason, trace

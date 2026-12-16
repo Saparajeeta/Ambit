@@ -3,9 +3,7 @@ import sqlite3
 import json
 import uuid
 from datetime import datetime, timedelta
-from audit.logger import init_db, log_event, log_chat_message
-
-DB_PATH = os.path.join(os.path.dirname(__file__), 'audit_logs_v2.db')
+from audit.logger import init_db, log_event, log_chat_message, DB_PATH
 
 def seed_data():
     init_db()

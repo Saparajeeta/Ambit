@@ -340,6 +340,12 @@ def run_eval():
     invalid_acceptances = 0
     
     for sc in scenarios:
+        # Scenario isolation: the cumulative cart-splitting guard counts an agent's recently committed orders,
+        # so clear them between independent scenarios (otherwise earlier approvals would leak into later ones).
+        _c = get_connection()
+        _c.execute("DELETE FROM orders")
+        _c.commit()
+        _c.close()
         with patch("main.process_request") as mock_process, \
              patch("gating.limits.get_effective_trust_score") as mock_trust:
             

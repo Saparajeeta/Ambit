@@ -13,10 +13,10 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-    - name: Set up Python 3.10
+    - name: Set up Python 3.11
       uses: actions/setup-python@v5
       with:
-        python-version: "3.10"
+        python-version: "3.11"
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
@@ -27,5 +27,22 @@ jobs:
         RAZORPAY_KEY_SECRET: dummy_secret
         GEMINI_API_KEY: dummy_gemini_key
         ADMIN_TOKEN: test_admin_token
+        MANDATE_SECRET_KEY: ci-mandate-secret
+        RAZORPAY_WEBHOOK_SECRET: ci-webhook-secret
+        AMBIT_SIMULATE_PAYMENTS: "true"
+        AMBIT_AGENT_AUTH: enforce
       run: |
-        python -m pytest tests/
+        python -m pytest tests/ -q
+    - name: End-to-end demo (identity -> mandate -> order -> webhooks -> dispute evidence)
+      run: python demo_agent_lifecycle.py
+    - name: Gating robustness eval (offline, deterministic)
+      env:
+        AMBIT_AGENT_AUTH: permissive
+        AMBIT_DB_PATH: /tmp/ci_eval.db
+        RAZORPAY_KEY_ID: rzp_test_dummy
+        RAZORPAY_KEY_SECRET: dummy_secret
+        GEMINI_API_KEY: dummy_gemini_key
+        MANDATE_SECRET_KEY: ci-mandate-secret
+        RAZORPAY_WEBHOOK_SECRET: ci-webhook-secret
+        AMBIT_SIMULATE_PAYMENTS: "true"
+      run: python eval/offline_eval.py

@@ -7,7 +7,8 @@ from datetime import datetime
 import os
 import hashlib
 
-DB_PATH = os.path.join(os.path.dirname(__file__), '..', 'audit_logs_v2.db')
+# AMBIT_DB_PATH lets tests / demos run against an isolated database file.
+DB_PATH = os.environ.get("AMBIT_DB_PATH") or os.path.join(os.path.dirname(__file__), '..', 'audit_logs_v2.db')
 
 def get_connection():
     conn = sqlite3.connect(DB_PATH)
@@ -122,6 +123,156 @@ def init_db():
         )
     ''')
     
+
+    # ------------------------------------------------------------------
+    # v2 schema: cryptographic agent identity, mandate budgets, payment
+    # lifecycle (orders + webhooks).  All additive / backwards compatible.
+    # ------------------------------------------------------------------
+    for ddl in (
+        "ALTER TABLE agent_mandates ADD COLUMN budget_inr INTEGER",
+        "ALTER TABLE agent_mandates ADD COLUMN reserved_inr INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE agent_mandates ADD COLUMN spent_inr INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE agent_mandates ADD COLUMN revoked_at TEXT",
+        "ALTER TABLE agent_mandates ADD COLUMN revoked_reason TEXT",
+        "ALTER TABLE agent_mandates ADD COLUMN sig_version INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE agent_passport ADD COLUMN disputed_attempts INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE pending_approvals ADD COLUMN mandate_id TEXT",
+        "ALTER TABLE pending_approvals ADD COLUMN agent_proof TEXT",
+    ):
+        try:
+            cursor.execute(ddl)
+        except sqlite3.OperationalError:
+            pass  # column already exists
+
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS agent_keys (
+            key_id TEXT PRIMARY KEY,
+            agent_id TEXT NOT NULL,
+            public_key_b64 TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'ACTIVE',
+            label TEXT,
+            created_at TEXT NOT NULL,
+            status_changed_at TEXT,
+            status_reason TEXT
+        )
+    ''')
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_agent_keys_agent ON agent_keys(agent_id)")
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS agent_nonces (
+            key_id TEXT NOT NULL,
+            nonce TEXT NOT NULL,
+            seen_at REAL NOT NULL,
+            PRIMARY KEY (key_id, nonce)
+        )
+    ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS orders (
+            order_id TEXT PRIMARY KEY,
+            merchant_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            agent_id TEXT NOT NULL DEFAULT '',
+            actor_type TEXT NOT NULL DEFAULT 'human',
+            mandate_id TEXT,
+            approval_id TEXT,
+            receipt TEXT,
+            amount_inr INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'CREATED',
+            payment_id TEXT,
+            payment_method TEXT,
+            failed_attempts INTEGER NOT NULL DEFAULT 0,
+            last_error TEXT,
+            refunded_inr INTEGER NOT NULL DEFAULT 0,
+            refund_status TEXT NOT NULL DEFAULT 'NONE',
+            dispute_id TEXT,
+            dispute_status TEXT NOT NULL DEFAULT 'NONE',
+            dispute_amount_inr INTEGER NOT NULL DEFAULT 0,
+            dispute_reason_code TEXT,
+            dispute_respond_by INTEGER,
+            dispute_trust_level INTEGER NOT NULL DEFAULT 0,
+            budget_state TEXT NOT NULL DEFAULT 'NONE',
+            liability_determination TEXT,
+            simulated INTEGER NOT NULL DEFAULT 0,
+            cart_json TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            paid_at TEXT
+        )
+    ''')
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(session_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_orders_agent ON orders(agent_id, created_at)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_orders_payment ON orders(payment_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_orders_receipt ON orders(receipt)")
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS webhook_events (
+            event_id TEXT PRIMARY KEY,
+            event_type TEXT NOT NULL,
+            order_id TEXT,
+            received_at TEXT NOT NULL,
+            outcome TEXT NOT NULL DEFAULT 'RECEIVED',
+            detail TEXT
+        )
+    ''')
+
+    # ------------------------------------------------------------------
+    # v3 schema: buyer (principal) controls, notifications / outbound
+    # webhooks, verifiable-intent receipts. Additive / backwards compatible.
+    # ------------------------------------------------------------------
+    for ddl in (
+        "ALTER TABLE agent_mandates ADD COLUMN principal_id TEXT",
+        "ALTER TABLE agent_mandates ADD COLUMN policy_json TEXT",
+        "ALTER TABLE pending_approvals ADD COLUMN approver_type TEXT NOT NULL DEFAULT 'MERCHANT'",
+        "ALTER TABLE pending_approvals ADD COLUMN principal_id TEXT",
+        "ALTER TABLE pending_approvals ADD COLUMN otp_hash TEXT",
+        "ALTER TABLE pending_approvals ADD COLUMN otp_expires_at TEXT",
+        "ALTER TABLE pending_approvals ADD COLUMN otp_attempts INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE pending_approvals ADD COLUMN decided_at TEXT",
+        "ALTER TABLE pending_approvals ADD COLUMN decided_by TEXT",
+        "ALTER TABLE orders ADD COLUMN receipt_jws TEXT",
+    ):
+        try:
+            cursor.execute(ddl)
+        except sqlite3.OperationalError:
+            pass
+
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS principals (
+            principal_id TEXT PRIMARY KEY,
+            display_name TEXT NOT NULL,
+            contact TEXT,
+            token_hash TEXT NOT NULL,
+            frozen INTEGER NOT NULL DEFAULT 0,
+            frozen_reason TEXT,
+            created_at TEXT NOT NULL
+        )
+    ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS notifications (
+            id TEXT PRIMARY KEY,
+            recipient_type TEXT NOT NULL,
+            recipient_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            title TEXT NOT NULL,
+            payload TEXT NOT NULL,
+            secret TEXT,
+            created_at TEXT NOT NULL,
+            read_at TEXT,
+            delivery_status TEXT NOT NULL DEFAULT 'N/A',
+            attempts INTEGER NOT NULL DEFAULT 0,
+            next_attempt_at TEXT,
+            last_error TEXT
+        )
+    ''')
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_notif_recipient ON notifications(recipient_type, recipient_id, created_at)")
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS merchant_webhooks (
+            merchant_id TEXT PRIMARY KEY,
+            url TEXT NOT NULL,
+            secret TEXT NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL
+        )
+    ''')
+
     # Initialize default values if not present
     try:
         from config.tuned_params import (
@@ -403,6 +554,35 @@ def get_pending_approvals(merchant_id: str = None) -> list:
     conn.close()
     return [dict(row) for row in rows]
 
+def get_recent_committed_spend(session_id: str = "", agent_id: str = "", window_minutes: int = 60) -> int:
+    """
+    Rolling-window spend that is already committed (order created, not expired)
+    for this session OR this cryptographically-identified agent.
+
+    This is what closes the cart-splitting bypass: splitting one large purchase
+    into several small ones, or rotating session ids, cannot reset the counter.
+    """
+    if not session_id and not agent_id:
+        return 0
+    from datetime import timedelta
+    cutoff = (datetime.utcnow() - timedelta(minutes=window_minutes)).isoformat()
+    clauses, params = [], [cutoff]
+    if session_id:
+        clauses.append("session_id = ?")
+        params.append(session_id)
+    if agent_id:
+        clauses.append("agent_id = ?")
+        params.append(agent_id)
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        f"SELECT COALESCE(SUM(amount_inr), 0) FROM orders WHERE created_at >= ? AND status != 'EXPIRED' AND ({' OR '.join(clauses)})",
+        params,
+    )
+    total = cursor.fetchone()[0] or 0
+    conn.close()
+    return int(total)
+
 def archive_and_reset_db():
     """
     Safely archives the database file by copying it to a timestamped backup, 
@@ -428,6 +608,9 @@ def archive_and_reset_db():
     cursor.execute("DELETE FROM transaction_tokens")
     cursor.execute("DELETE FROM pending_approvals")
     cursor.execute("DELETE FROM chat_history")
+    cursor.execute("DELETE FROM orders")
+    cursor.execute("DELETE FROM webhook_events")
+    cursor.execute("DELETE FROM agent_nonces")
     conn.commit()
     conn.close()
 

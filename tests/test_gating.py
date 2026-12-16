@@ -31,10 +31,9 @@ def test_negative_quantity_or_price():
     # If a cart item has a negative price (malformed)
     cart = [{"id": "item1", "line_total": -100, "category": "software"}]
     status, reason, _ = check_cart_limits(cart, merchant_id="merchant_b")
-    # Our logic sums line_total. If it's negative, sum is < cap, so it approves unless we add a check.
-    # Currently it's APPROVED. We should assert it's APPROVED for now, but a real system would block.
-    # We just ensure it doesn't crash.
-    assert status == "APPROVED"
+    # A negative line item must never be allowed to net a cart under the spend caps.
+    assert status == "BLOCKED"
+    assert "MALFORMED_AMOUNT" in reason
 
 def test_category_limit():
     # max_hardware is 1 for merchant_b
